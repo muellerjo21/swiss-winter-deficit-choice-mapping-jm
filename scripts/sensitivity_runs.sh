@@ -8,14 +8,15 @@
 #   bash scripts/sensitivity_runs.sh [years...]        default: 2016 2017 2018
 # Optional environment variables: OUT (output folder, default docs/sensitivities), VARIANTS (space-separated subset
 # of the variant names below, default all).
-# Runtime: about 1 min per run; 16 runs per year.
+# Runtime: about 1 min per run; 17 runs per year.
 #
 # Notes:
 # - The variants "import: regional balance", "land: national share" and the Ticino variants are computed inside every
 #   run (scripts/regional_utility.py) and are in sensitivity_regional.csv of the run "main".
 # - The reference-price variants are p_ref -20 % and +20 % of price.energy_reference_ct_per_kwh (rounded to 10
 #   significant digits, e.g. 13.552 and 20.328 for p_ref = 16.94).
-# - All years were recomputed on 21 Nov 2026 with the choice model measured_2026_languages.
+# - All years were recomputed on 21 Nov 2026 with the choice model measured_2026_languages; own_wind_public (wind
+#   owned by the public instead of communities) was added on 26 Nov 2026.
 # - The restore at the end includes the regression tests; it reports no "main analysis restored" while the frozen
 #   references (data/processed) belong to another configuration, e.g. after a change of the choice model.
 set -u
@@ -56,6 +57,7 @@ for y in $YEARS; do
   run $y tax_A_noVAT 'price={"energy_vat": 0}'
   run $y model_jan2026 'data={"choice_model": "jan_2026"}'
   run $y model_measured_2026 'data={"choice_model": "measured_2026"}'
+  run $y own_wind_public 'attributes={"ownership": {"wind_onshore_monopoly": "public", "wind_onshore_competing": "public"}}'
 done
 
 # back to the default state

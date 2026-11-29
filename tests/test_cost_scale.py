@@ -50,14 +50,17 @@ def test_curve_reproduces_main_ranking(cost_scale_curve_regional, rankings_regio
         assert np.abs(point[f"utility_interval_{end}"] - main[main_column]).max() < CONSISTENCY_ATOL
 
 
-def test_conversion_factors(cost_scale_curve_regional, cost_scale_factors, cost_scale_conversions, eur_to_chf):
+def test_conversion_factors(cost_scale_curve_regional, cost_scale_factors, cost_scale_conversions, eur_to_chf,
+                            eur_chf_rates):
     """Each named entry is evaluated with the factor of its conversion, from the inputs in the config and the
-    pipeline's EUR/CHF rate (hicp: index ratio; chf_lik: EUR/CHF of the base year x Swiss CPI ratio / EUR/CHF)."""
+    pipeline's EUR/CHF rate (hicp: index ratio; chf_lik: EUR/CHF of the base year x Swiss CPI ratio / EUR/CHF;
+    exchange_rate: EUR/CHF of the year / EUR/CHF)."""
     named = [e for e in cost_scale_factors if isinstance(e, str)]
     factor = cost_scale_curve_regional.drop_duplicates("cost_scale_label").set_index("cost_scale_label")["cost_scale_factor"]
     for name in named:
         c = cost_scale_conversions[name]
         expected = (c["index_to"] / c["index_from"] if c["method"] == "hicp"
+                    else eur_chf_rates[int(c["year"])] / eur_to_chf if c["method"] == "exchange_rate"
                     else c["eur_chf_from"] * c["lik_to"] / c["lik_from"] / eur_to_chf)
         assert abs(factor[name] - expected) < CONSISTENCY_ATOL, name
 

@@ -220,6 +220,33 @@ rules:
       Karte der Sprachverteilung (Mehrheitssprache pro Kanton, Sprachgrenze aus den Gemeinden) neben der Zuordnung
       jeder Region zu den Koeffizienten DE-CH oder FR-CH; das Tessin nutzt die Koeffizienten von
       spatial.regional.ticino.
+  fetch_font:
+    group: data
+    text: >-
+      Lädt die Schrift der Report-Abbildungen (Linux Libertine 5.3.0, TrueType) als festes Release mit Prüfsumme;
+      sie wird nur zur Laufzeit in Matplotlib registriert.
+  report_scenario_data:
+    group: out
+    text: >-
+      Liest aus den Calliope-Ergebnissen Kapazität und Fläche von Alpine PV, Freiflächen-PV, Wind und Gas pro Region
+      (Fairness) und die Importmengen aller Wetterjahre vor und nach dem Clipping (build/data/report/debug_imports.md, nur zur
+      Prüfung).
+  report_numbers:
+    group: out
+    text: >-
+      Alle Zahlen des Results-Kapitels mit Einheit, Rundung und Quelle (build/data/report/results_numbers.md), die
+      Tabellen und die Daten der Abbildungen; Rangfolge benachbarter Ränge, Tie-Gruppen, paarweise
+      Wahlwahrscheinlichkeiten und Koeffizienten der Sprachgruppen aus den Posterior-Draws.
+  report_figures:
+    group: out
+    text: >-
+      Abbildungen des Results-Kapitels als PDF (build/figures/pdf): nationale Rangfolge, Treiber, Sprachgruppen, Karte Rang 1,
+      Wetterjahre, Kosten- gegen Preisänderung; gleiche Farbe pro Szenario in allen Abbildungen.
+  report_text:
+    group: out
+    text: >-
+      Results-Kapitel (build/04_Results.tex): die Vorlage report/04_Results_template.tex, jeder Platzhalter durch die
+      Zahl aus results_numbers.csv ersetzt, die Tabellen direkt im Text.
   plot_pairwise:
     group: out
     text: Paarmatrix der Wahlwahrscheinlichkeiten, wie in Tröndle et al.

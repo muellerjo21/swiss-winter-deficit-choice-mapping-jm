@@ -1,0 +1,28 @@
+% Proposal for Table tab:scenarios in 03_Methods.tex (the original is about 50 pt wider than the 16 cm text width).
+% Same content and columns. Only change: the column heads use two lines (name, unit) and \small, so no extra package
+% is needed. Replace the table environment in 03_Methods.tex with this one.
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Scenarios and their main attributes in weather year 2016. Cost change relative to EP2050+ from Mellot et al.~\cite{mellot2024} (Table~3, for EP2050+ (5\,TWh constraint) Section~3.1). Price change relative to today's energy price, described in (Section~\ref{sec:method_price}).}
+  \label{tab:scenarios}
+  \begin{tabular}{lrrrr}
+    \hline
+    Scenario & Final energy & Import share & Cost change & Price change \\
+             & [TWh]        & [\%]         & [\%]        & [\%] \\
+    \hline
+    EP2050+                        & 144.06 & 11.1 &   0.0   & $-10.5$ \\
+    EP2050+ (5\,TWh constraint)    & 148.36 & 18.8 & $+64.3$ & $+13.3$ \\
+    Alpine PV                      & 144.06 &  0.0 &  $-0.8$ & $-10.8$ \\
+    Wind                           & 147.45 & 11.4 & $+18.0$ &  $-4.4$ \\
+    Roof PV++                      & 148.36 & 13.0 & $+33.7$ &  $+1.4$ \\
+    CHP                            & 144.06 & 13.1 & $+22.2$ &  $-1.6$ \\
+    H2 Imports                     & 145.27 & 23.1 & $+19.2$ &  $-3.2$ \\
+    S/CCGT (Fossil) + DACCS        & 144.06 & 32.0 & $-16.3$ & $-17.0$ \\
+    S/CCGT (Ren. Methane)          & 144.06 &  4.5 &  $-3.6$ & $-12.0$ \\
+    S/CCGT (Ren. Methane) + H2     & 144.06 &  4.5 &  $-3.6$ & $-12.0$ \\
+    MIX                            & 144.06 & 27.8 & $-17.0$ & $-17.3$ \\
+    RE MIX                         & 144.06 &  1.1 &  $-8.8$ & $-14.0$ \\
+    \hline
+  \end{tabular}
+\end{table}

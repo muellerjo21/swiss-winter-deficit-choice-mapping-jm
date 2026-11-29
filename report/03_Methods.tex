@@ -1,0 +1,140 @@
+
+\chapter{Methods}\label{sec:methods}
+
+\section{Overview}\label{sec:method_overview}
+
+This chapter introduces how the winter-deficit strategies of Mellot et al.~\cite{mellot2024} are evaluated with the choice model. Following the soft link of Tröndle et al.~\cite{trondle2025} (Section~\ref{sec:linking}), the results of the scenarios are mapped to the attributes of the choice experiment. They are then used to predict which scenario Swiss citizens would prefer. Section~\ref{sec:method_scenarios} checks the scenario data and Section~\ref{sec:method_choice} describes the choice model. Sections~\ref{sec:method_attributes} and~\ref{sec:method_price} map the scenario results onto the attributes, Section~\ref{sec:method_prediction} describes the prediction and aggregation, and Section~\ref{sec:method_sensitivity} the robustness tests.
+
+The analysis is done for 23 Swiss regions and then aggregated to Switzerland. The regions are the cantons, with Appenzell Innerrhoden and Ausserrhoden, Basel-Landschaft and Basel-Stadt, and Nidwalden and Obwalden combined. Regional specific results are used where the modell delivers them.  The complete mapping and analysis run as one reproducible Snakemake workflow.
+
+\section{Scenarios and data checks}\label{sec:method_scenarios}
+
+Twelve scenarios of Mellot et al.\ are evaluated: ten strategies, the reference EP2050+ and EP2050+ (5\,TWh constraint). The ten strategies limit net winter imports to the 5\,TWh, while EP2050+ allows 9\,TWh (Section~\ref{sec:winter-deficit}). The strategies are Alpine PV, Wind, Roof PV++, CHP, H2 Imports, S/CCGT (Fossil) + DACCS, S/CCGT (Ren. Methane), S/CCGT (Ren. Methane) + H2, MIX and RE MIX. EP2050+ (5\,TWh constraint) has no specific strategy. Table~\ref{tab:scenarios} lists the scenarios with their main attributes. The scenarios are labeled as described from here on. 
+
+The main weather year is 2017, and 2017 and 2018 are used for sensitivity analysis. The weather year influences heating, electricity demand and the solar and wind power delivery. The main results use 2016, as in Mellot et al., cost changes refer to that year.
+
+The result files come from an unpublished record of Mellot et al., for each weather year there are twelve files. The files were checked against the published study~\cite{mellot2024}. Each strategie reaches the 5\,TWh benchmark. For 2016, the cost changes match Table~3 of Mellot et al.\ with minimal differneces which can be accounted to rounding. 
+
+Three scenarios need to be discussed, as they differ from the rest. First, EP2050+ (5\,TWh constraint) exists only for 2016. The files labelled accordingly for 2017 and 2018 have a net winter import of 9.0\,TWh and are EP2050+ runs, meaning 2017 and 2018 contain eleven scenarios. Second, S/CCGT (Ren. Methane) and S/CCGT (Ren. Methane) +H2 deliver nearly the same results, as the +H2 variant never imports hydrogen. Resulting in the same cost change, this is in line with the reporting Mellot et al.\. Third, in the CHP scenario, CHP plants generate 10.28\,TWh of electricity in 2016 and 2017, and 8.35\,TWh in 2018. The 10.28\,TWh indicate a cap at twice the EP2050+ value, but this cannot be confirmed in the paper or the documentation.  
+
+\begin{table}[htbp]
+  \centering
+  \caption{Scenarios and their main attributes in weather year 2016. Cost change relative to EP2050+ from Mellot et al.~\cite{mellot2024} (Table~3, for EP2050+ (5\,TWh constraint) Section~3.1). Price change relative to today's energy price, described in (Section~\ref{sec:method_price}).}
+  \label{tab:scenarios}
+  \begin{tabular}{lrrrr}
+    \hline
+    Scenario & Final energy [TWh] & Import share [\%] & Cost change [\%] & Price change [\%] \\
+    \hline
+    EP2050+                        & 144.06 & 11.1 &   0.0   & $-10.5$ \\
+    EP2050+ (5\,TWh constraint)    & 148.36 & 18.8 & $+64.3$ & $+13.3$ \\
+    Alpine PV                      & 144.06 &  0.0 &  $-0.8$ & $-10.8$ \\
+    Wind                           & 147.45 & 11.4 & $+18.0$ &  $-4.4$ \\
+    Roof PV++                      & 148.36 & 13.0 & $+33.7$ &  $+1.4$ \\
+    CHP                            & 144.06 & 13.1 & $+22.2$ &  $-1.6$ \\
+    H2 Imports                     & 145.27 & 23.1 & $+19.2$ &  $-3.2$ \\
+    S/CCGT (Fossil) + DACCS        & 144.06 & 32.0 & $-16.3$ & $-17.0$ \\
+    S/CCGT (Ren. Methane)          & 144.06 &  4.5 &  $-3.6$ & $-12.0$ \\
+    S/CCGT (Ren. Methane) + H2     & 144.06 &  4.5 &  $-3.6$ & $-12.0$ \\
+    MIX                            & 144.06 & 27.8 & $-17.0$ & $-17.3$ \\
+    RE MIX                         & 144.06 &  1.1 &  $-8.8$ & $-14.0$ \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Choice model}\label{sec:method_choice}
+
+The choice model calculates the probability that a citizen chooses one energy system over another. It is based on the choice experiment of Mey et al.~\cite{mey2024} (Section~\ref{sec:preferences}). The modell was extended to nine countries and eleven attributes. The countries are Denmark, France, Germany, Ireland, Poland, Portugal, Romania, Sweden and Switzerland. In total, 7'574 respondents made 60'592 choices, eight each. Switzerland is split into German-speaking Switzerland (DE-CH), with 546 respondents and French-speaking Switzerland (FR-CH), with 337 respondents. The model was estimated on the cleaned survey data of 2026 and provided as posterior draws, four chains with 1,000 draws each.
+
+The model is a hierarchical Bayesian logit model. With two options per choice, it is a binary logit. The coefficients of a group are the European mean $\boldsymbol{\alpha}$ plus a group-specific effect $\boldsymbol{\delta}_g = \boldsymbol{\sigma} \odot \mathbf{z}_g$, with a standard deviation $\sigma_k$ per attribute and a standardized effect $z_{gk}$ per group and attribute. These groups are the language groups, so that DE-CH and FR-CH have their own effect. The utilities of the two options in the choice situation $n$ of respondent $r$ in group $g$ are
+
+\begin{equation}
+  U_{n,\mathrm{left}} = \mathbf{x}_{n,\mathrm{left}}^{\top}(\boldsymbol{\alpha} + \boldsymbol{\delta}_g) + \lambda_r,
+  \qquad
+  U_{n,\mathrm{right}} = \mathbf{x}_{n,\mathrm{right}}^{\top}(\boldsymbol{\alpha} + \boldsymbol{\delta}_g),
+  \label{eq:choice_utility}
+\end{equation}
+
+where $\mathbf{x}$ are the scaled attribute values of the survey. The probability to choose the left option is the logistic function of the utility difference, $P_n(\mathrm{left}) = 1 / (1 + \exp(U_{n,\mathrm{right}} - U_{n,\mathrm{left}}))$. These relations reproduce the utilities and probabilities stored in the model file.
+
+The respondent intercept $\lambda_r$ describes the survey layout, not the scenarios, it is therefore left out of the predictions. It captures a respondent's tendency to pick the left option, whatever its attributes. It is as well hierarchical, $\lambda_r = \mu_\lambda + \sigma_\lambda z_r$, with posterior means of $\mu_\lambda = 0.004$ and $\sigma_\lambda = 0.31$.
+
+Each region is assigned as a whole to the language group of its majority language, so that Bern and Graubünden belong to DE-CH and Fribourg and Valais to FR-CH. Ticino has no language group in the model and uses the coefficients of DE-CH. The two groups differ notably in four attributes: German-speaking Switzerland reacts more strongly to costs, gas and coal and less strongly to transmission. There are no interactions between attributes.
+
+\section{Attribute mapping}\label{sec:method_attributes}
+
+The Calliope results are mapped to choice modell attributes, where possible per region. The eleven attributes are change in energy costs, import share, share of land used, change in transmission lines, the shares of five electricity sources (wind, gas, biomass, coal and nuclear) and two forms of ownership (commercial and community). Solar power and public ownership are the reference categories. Land, sources and ownership are computed per region from the plants located in that region, while price and imports are national. Table~\ref{tab:attribute_mapping} the appendix summarises the mapping.
+
+The land attribute is the land used by wind and open-field PV as a share of the total area. Following Tröndle et al.~\cite{trondle2025}, installed capacity is converted to land with a capacity density of 8\,MW/km$^2$ for wind and 80\,MW/km$^2$ for open-field and alpine PV. Rooftop PV uses no additional land.
+
+The source attributes are shares of the installed capacity. The share of wind is the wind capacity divided by the capacity of all technologies that have a category, including PV. Gas comprises gas turbines (S/CCGT) and methane CHP plants, biomass comprises biofuel and waste CHP plants. The choice model does not have a Hydropower category. Mellot et al.\ keep hydro capacities at today's level, it does not differ between scenarios. Coal and nuclear power are zero in all scenarios.
+
+The ownership attributes are capacity shares as well, based on an assignment made for this project, since the energy system model has no owners. PV, gas turbines and CHP plants are assigned to commercial owners, wind turbines to communities, and hydro and nuclear plants to the public. This simplifies today's ownership: hydropower is largely held by cantons, municipalities and publicly owned utilities~\cite{swisseconomics2023heimfall}, most wind turbines belong to publicly owned utilities rather than communities~\cite{basler2024wind}, and about half of new PV capacity is installed on homes~\cite{bfe2026solar}.
+
+The import attribute is the share of imported energy in final energy. Imports are the annual net electricity import plus the imports of natural gas, hydrogen, synthetic methane and synthetic diesel, counted with their energy content. Final energy is the sum of electricity demand, heat demand and the energy used by vehicles. The survey has no net exports, constrained to $[0, 1]$.
+
+The transmission attribute is set to zero in all scenarios, since there is information on grid expansion n the results. Therefore not affecting the ranking.
+
+\section{Price attribute}\label{sec:method_price}
+
+The price attribute is the change of the energy price per kWh compared to today. The survey describes this attribute as household energy costs, which include electricity, heating and mobility. The cost of the whole Swiss energy system is therefore related to the final energy demand. Final energy is 144 to 148\,TWh in 2016, depending on the scenario (Table~\ref{tab:scenarios}), as the scenarios use different vehicle fuels.
+
+The system cost is turned into a simulated consumer price $p_\mathrm{sim}$ in Rp./kWh and compared to today's price $p_\mathrm{ref}$:
+
+\begin{equation}
+  p_\mathrm{sim} = \left( \frac{C}{D} \, e \cdot 100 \cdot (1 + \mu) + \tau \right) (1 + v),
+  \qquad
+  x_\mathrm{price} = \frac{p_\mathrm{sim} - p_\mathrm{ref}}{p_\mathrm{ref}}.
+  \label{eq:price}
+\end{equation}
+
+$C$ is the annual cost of all technologies in Swiss locations, $D$ the final energy demand, $e$ the EUR/CHF exchange rate, $\mu$ the supplier margin, $\tau$ the taxes, levies and grid fees that are not part of the system cost and $v$ the value added tax (VAT). As in Tröndle et al.~\cite{trondle2025}, the margin is 10\,\%. Table~\ref{tab:price_parameters} lists all values.
+
+Today's price is 16.94\,Rp./kWh, calculated as the consumer expenditure for energy per kWh of final energy in 2025. The Swiss overall energy statistics report a final consumer expenditure of 32.8\,billion CHF and a final energy consumption of 193.80\,TWh, both without aviation fuel~\cite{bfe2026gest}. The expenditure includes VAT. The national value is used in all regions.
+
+The surcharge $\tau$ of 7.74\,Rp./kWh spreads today's taxes, levies and grid fees over today's final energy. It includes grid fees and levies on electricity, mineral oil tax on petrol and diesel, and additionally mineral oil tax and CO$_2$ levy on heating oil and natural gas~\cite{minoestg, co2verordnung, bafu2026emission, elcom2025}. Combined amounting to 15,009\,million CHF in 2025, or 46\,\% of the energy expenditure. The fuel taxes agree within 3\,\% with the revenue reported by the customs office~\cite{bazg2026minoest}. VAT is added at the standard rate of 8.1\,\%~\cite{mwstg}, as the reference price includes it.
+
+A constant surcharge does not change the ranking. As the utility is linear in the price change, $\tau$ shifts the price change of every scenario by the same amount in every posterior draw, so utility differences, ranks and choice probabilities stay the same. VAT, margin and reference price, in contrast, scale the differences between scenarios and are therefore tested as sensitivities (Section~\ref{sec:method_sensitivity}).
+
+The costs are used without inflation adjustment, as the result files do not state their price year. Mellot et al.\ take most cost data from Pickering et al.~\cite{pickering2022}, who report EUR of 2015. EUR are converted to CHF with the mean rate of 2025, 0.9370\,CHF/EUR~\cite{ecb2025chf}. Converting the costs to 2025 prices would raise them by a factor of 1.29 with the euro area consumer price index or 1.23 with the Swiss consumer price index~\cite{eurostat2025hicp, bfs2025lik}. Both factors are tested as sensitivities.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Parameters of the price formula (Equation~\ref{eq:price}) in the main analysis.}
+  \label{tab:price_parameters}
+  \begin{tabular}{llr}
+    \hline
+    Symbol & Parameter & Value \\
+    \hline
+    $p_\mathrm{ref}$ & Energy expenditure per kWh of final energy, 2025 & 16.94\,Rp./kWh \\
+    $\tau$ & Taxes, levies and grid fees per kWh of final energy, 2025 & 7.74\,Rp./kWh \\
+    $v$ & Value added tax, standard rate & 8.1\,\% \\
+    $\mu$ & Margin of suppliers & 10\,\% \\
+    $e$ & Exchange rate, mean of 2025 & 0.9370\,CHF/EUR \\
+    $C$ & Annual system cost, Swiss locations & from Calliope \\
+    $D$ & Final energy demand (electricity, heat, transport) & 144 to 148\,TWh \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\section{Prediction and aggregation}\label{sec:method_prediction}
+
+For each of the 4,000 posterior draws, the utility of every scenario in every region is computed. The utility is the sum of the attribute values multiplied by the coefficients of the region's language group. Before,  each coefficient is divided by the scale of its survey attribute, so that it is applied to the attribute in its real unit. The scale is 0.9 for imports, 0.08 for land, 2.0 for transmission and 1 otherwise, as stored in the model files.
+
+
+Regional utilities are aggregated with population weights. Switzerland, German-speaking and French-speaking Switzerland are each the population-weighted mean of their regions, based on the permanent resident population of 2024~\cite{bfs2025statpop}. Ticino counts towards Switzerland but towards neither language group.
+
+The scenarios are ranked by their mean utility, the probability of rank 1 is the share of draws in which a scenario has the highest utility. The 96\,\% highest density interval of each utility is reported as well. These numbers only describe the uncertainty of the choice model. The uncertainty of the attribute mapping and of the price is covered by the sensitivities (Section~\ref{sec:method_sensitivity}).
+
+Pairwise choice probabilities give the share of citizens who would choose scenario $A$ over $B$ in a direct comparison. For each draw and region, this probability is the logistic function of the utility difference. It is averaged over the regions with population weights and then over the draws.
+
+Neighbouring ranks are treated as tied when their order is uncertain. As a pragmatic convention, two neighbouring scenarios are tied when $A$ has the higher utility in less than 95\,\% of the draws. Other thresholds would give other groups. The two S/CCGT (Ren. Methane) variants always form one group, because their utilities differ by less than $10^{-5}$.
+
+\section{Sensitivities}\label{sec:method_sensitivity}
+
+Each sensitivity changes one assumption of the price or the import and land attributes. They always repeat the whole analysis. Unless stated otherwise, all sensitivities are run for all three weather years.
+
+The price sensitivities change the parameters of Equation~\ref{eq:price}. They apply today's tax rates per energy carrier instead of a constant surcharge, leave out VAT, lower and raise the reference price by 20\,\%, and raise the margin to 20\,\% and 30\,\%. Further variants relate the costs to electricity demand instead of final energy. All system costs, only the costs of electricity technologies, and these plus the fuel costs of power plants. For 2016, additional variants convert the costs to 2025 prices, use the exchange rates of 2022 to 2024, and vary the reference price from 10 to 35\,Rp./kWh.
+
+The import and land sensitivities change the definition of these attributes. The import variants count only electricity imports, add fuels without synthetic diesel, or divide by electricity demand instead of final energy. In a regional variant, each region gets its own import share from its own electricity balance. In another variant, all regions get the national land share instead of their own.
+
+

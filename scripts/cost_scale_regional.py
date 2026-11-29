@@ -15,7 +15,8 @@ from regional import (cost_scale_factors, load_regional_model, population_weight
 from sensitivity import reference_price_grid
 
 
-def sweep(path_to_attributes, path_to_population, path_to_elcom, path_to_eur_chf, paths_to_nc, scenario_ids,
+def sweep(path_to_attributes, path_to_population, path_to_elcom, path_to_eur_chf, paths_to_rates, paths_to_nc,
+          scenario_ids,
           path_to_choice_model, exclude, coefficient_overrides, factors, conversions, search, tolerance, check_delta,
           mobile_share, credible_interval, interval_type, cost_scope, cost_groups, power_fuel, energy_reference, margin, path_to_curve, path_to_switches):
     attributes = pd.read_csv(path_to_attributes)
@@ -38,7 +39,8 @@ def sweep(path_to_attributes, path_to_population, path_to_elcom, path_to_eur_chf
         u = u.set_index("scenario_id")
         return {tag: u[f"utility_{tag}"].idxmax() for tag in GROUP_TAGS}
 
-    factors = cost_scale_factors(factors, conversions, eur_to_chf)
+    rates = {int(r["year"]): r["eur_to_chf"] for r in (json.loads(Path(f).read_text()) for f in paths_to_rates)}
+    factors = cost_scale_factors(factors, conversions, eur_to_chf, rates)
     regional_cost_scale_curve(attributes, cost_and_demand, elcom, eur_to_chf, factors, rank_at).to_csv(
         path_to_curve, index=False)
     grid = reference_price_grid(search["start"], search["stop"], search["step"])
@@ -49,7 +51,7 @@ def sweep(path_to_attributes, path_to_population, path_to_elcom, path_to_eur_chf
 if __name__ == "__main__":
     p = snakemake.params
     sweep(snakemake.input.attributes, snakemake.input.population, snakemake.input.elcom, snakemake.input.eur_chf,
-          list(snakemake.input.nc), p.scenario_ids, snakemake.input.choice_model, p.exclude,
+          list(snakemake.input.rates), list(snakemake.input.nc), p.scenario_ids, snakemake.input.choice_model, p.exclude,
           p.coefficient_overrides, p.factors, p.conversions, p.search,
           p.tolerance, p.check_delta, p.mobile_share, p.credible_interval, p.interval_type, p.cost_scope, p.cost_groups, p.power_fuel, p.energy_reference, p.margin,
           snakemake.output.curve,

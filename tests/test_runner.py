@@ -352,6 +352,50 @@ def _create_config_plugin(snakemake):
             return pd.read_csv(snakemake.input.reference_sensitivity_switches)
 
         @pytest.fixture()
+        def eur_chf_rates(self):
+            """year -> annual mean EUR/CHF rate of the base years (rule fetch_eur_chf)."""
+            import json
+            return {int(r["year"]): r["eur_to_chf"] for r in (json.loads(Path(f).read_text())
+                                                              for f in snakemake.input.eur_chf_rates)}
+
+        @pytest.fixture()
+        def report_numbers(self):
+            return pd.read_csv(snakemake.input.report_numbers, keep_default_na=False)
+
+        @pytest.fixture()
+        def report_template(self):
+            return Path(snakemake.input.report_template).read_text()
+
+        @pytest.fixture()
+        def report_text(self):
+            return Path(snakemake.input.report_text).read_text()
+
+        @pytest.fixture()
+        def report_tie_groups(self):
+            return pd.read_csv(snakemake.input.report_tie_groups)
+
+        @pytest.fixture()
+        def docs_tie_groups(self):
+            return pd.read_csv(snakemake.input.docs_tie_groups)
+
+        @pytest.fixture()
+        def report_outputs(self):
+            """Figures and tables of the results chapter (paths as included in the text)."""
+            return [*snakemake.input.report_figures, *snakemake.input.report_tables]
+
+        @pytest.fixture()
+        def methods_text(self):
+            return Path(snakemake.input.methods).read_text()
+
+        @pytest.fixture()
+        def bib_text(self):
+            return Path(snakemake.input.bib).read_text()
+
+        @pytest.fixture()
+        def report_settings(self):
+            return snakemake.params.report
+
+        @pytest.fixture()
         def figure_sensitivity_pairs(self):
             """(build file, frozen reference file) per format."""
             return list(zip(snakemake.input.figure_sensitivity, snakemake.input.reference_figure_sensitivity))

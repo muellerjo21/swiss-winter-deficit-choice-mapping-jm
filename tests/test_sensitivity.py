@@ -1,5 +1,5 @@
 """Tests of the reference-price sensitivity (rule sensitivity_reference_price, fig6): regression against
-the frozen references in data/processed/ and graphics/, consistency with utility_rankings.csv and
+the frozen references in data/processed/, consistency with utility_rankings.csv and
 plausibility of the crossing points.
 
 Pytest fixtures are provided from within the test runner.
@@ -117,7 +117,7 @@ def test_rank1_switches_ranks_swap(sensitivity_switches, sensitivity_curve):
 
 
 def test_figure_identical_to_reference(figure_sensitivity_pairs):
-    """fig6 PNG and PDF are byte-reproducible (no timestamps) -> compare with graphics/. Compared by SHA-256, so that a
+    """fig6 PNG and PDF are byte-reproducible (no timestamps) -> compare with data/processed/. Compared by SHA-256, so that a
     failure reports only the file, sizes and checksums (pytest's diff of two large byte strings takes minutes)."""
     different = []
     for built, reference in figure_sensitivity_pairs:

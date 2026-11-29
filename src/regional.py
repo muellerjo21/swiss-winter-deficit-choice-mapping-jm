@@ -266,10 +266,12 @@ def with_scaled_cost(attributes: pd.DataFrame, cost_and_demand: dict, elcom: pd.
     return with_shifted_reference(attributes, scaled, elcom, eur_to_chf, 0.0)
 
 
-def cost_scale_factors(entries: list, conversions: dict, eur_to_chf: float) -> dict:
+def cost_scale_factors(entries: list, conversions: dict, eur_to_chf: float, rates: dict = None) -> dict:
     """Label -> factor on C_s for the entries of sensitivity.cost_scale_factors: numbers, or names of
     cost_scale_conversions (price-year conversions, relative to the pipeline's EUR/CHF rate eur_to_chf):
-    hicp = index_to / index_from; chf_lik = eur_chf_from * lik_to / lik_from / eur_to_chf."""
+    hicp = index_to / index_from; chf_lik = eur_chf_from * lik_to / lik_from / eur_to_chf; exchange_rate = EUR/CHF
+    rate of the conversion's year (rates: year -> rate) / eur_to_chf. The price formula uses C_s only in the product
+    C_s * e, so a factor on C_s equals the same factor on the exchange rate e."""
     out = {}
     for entry in entries:
         if not isinstance(entry, str):
@@ -280,6 +282,10 @@ def cost_scale_factors(entries: list, conversions: dict, eur_to_chf: float) -> d
             out[entry] = c["index_to"] / c["index_from"]
         elif c["method"] == "chf_lik":
             out[entry] = c["eur_chf_from"] * c["lik_to"] / c["lik_from"] / eur_to_chf
+        elif c["method"] == "exchange_rate":
+            if rates is None or int(c["year"]) not in rates:
+                raise ValueError(f"no EUR/CHF rate for {entry} (year {c['year']})")
+            out[entry] = rates[int(c["year"])] / eur_to_chf
         else:
             raise ValueError(f"unknown conversion method {c['method']!r} of {entry}")
     return out

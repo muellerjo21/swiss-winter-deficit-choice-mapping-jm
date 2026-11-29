@@ -1,0 +1,159 @@
+%% Results chapter: TEMPLATE (lines starting with %% are not copied). Every placeholder, a key of
+%% results/results_numbers.csv in double angle brackets, is replaced by the LaTeX form of that number (rule
+%% report_text) and the result is written to results/04_Results.tex. Edit this file, not the rendered one.
+%% Structure as report/03_Methods.tex: \chapter with \section. Figures: figures/*.pdf, tables: tables/*.tex.
+%% Preamble needs graphicx and booktabs.
+
+\chapter{Results}\label{sec:results}
+
+<<wy2016.national.rank1>> is the scenario Swiss citizens prefer most, but citizens would choose it over the next scenarios only slightly more often than not. Section~\ref{sec:results_national} gives the national ranking for weather year <<year>> and Section~\ref{sec:results_drivers} the attributes behind it. Section~\ref{sec:results_languages} compares German-speaking and French-speaking Switzerland. Section~\ref{sec:results_regions} reports the ranking in the <<reg.n_regions>> regions and Section~\ref{sec:results_fairness} the view of the regions that host the plants. Section~\ref{sec:results_weather} repeats the ranking for the weather years <<wy.other_years>>, and Section~\ref{sec:results_sensitivity} tests the assumptions behind the attributes. All intervals are <<ci>> highest density intervals (HDI) over <<draws>> posterior draws (Section~\ref{sec:method_prediction}).
+
+\section{National ranking}\label{sec:results_national}
+
+Rank~1 is unambiguous in weather year <<year>>, because Alpine PV has the highest utility in all <<draws>> posterior draws. Figure~\ref{fig:utility_logit} shows what a utility difference means. A scenario with a utility difference $\Delta U$ to <<logit.base>> is chosen over <<logit.base>> with the probability $1/(1+\exp(-\Delta U))$. The scenarios lie between $\Delta U =$ <<logit.min.du>> for <<logit.min.name>> and <<logit.max.du>> for <<logit.max.name>>, which corresponds to <<logit.min.p>> and <<logit.max.p>> of citizens choosing them over <<logit.base>>. The probability of rank~1 of Alpine PV is therefore <<nat.alpine_pv.p1>>. Its mean utility is <<nat.alpine_pv.u>> (HDI <<nat.alpine_pv.u_low>> to <<nat.alpine_pv.u_high>>), against <<nat.re_mix.u>> for RE MIX. The difference of <<adj.1.du>> is positive in <<adj.1.p_order>> of the draws.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/utility_logit_2016.pdf}
+  \caption{Utility and choice probability, Switzerland, weather year <<year>>. (a) Probability of choosing a scenario over another as a function of their utility difference. The grey band marks the range of panel (b). (b) Utility difference of each scenario to <<logit.base>> (posterior mean and <<ci>> HDI) and the share of citizens choosing it over <<logit.base>>.}
+  \label{fig:utility_logit}
+\end{figure}
+
+Below Alpine PV, the scenarios form <<nat.n_tie_groups_below>> groups of ranks (Figure~\ref{fig:national_2016} and Table~\ref{tab:national_2016}). Neighbouring scenarios count as tied when the higher-ranked one has the higher utility in fewer than <<tie_threshold>> of the draws (Section~\ref{sec:method_prediction}). <<ties2016.national.2>> on ranks <<ties2016.national.2.ranks>> do not differ clearly, and their mean utilities lie within <<nat.tie2.spread>> of each other. S/CCGT (Fossil) + DACCS on rank <<nat.s_ccgt_fossil_daccs.rank>> and MIX on rank <<nat.mix.rank>> are separate ranks, with an order that holds in <<adj.6.p_order>> of the draws. <<ties2016.national.5>> on ranks <<ties2016.national.5.ranks>> do not differ clearly either. EP2050+ (5\,TWh constraint) ranks last, <<nat.gap_last>> below rank <<nat.roof_pv.rank>>.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/national_ranking_2016.pdf}
+  \caption{Utility of the <<n_scenarios>> scenarios in Switzerland, weather year <<year>>. Points show the posterior mean, lines the <<ci>> HDI. Grey bands mark groups of tied ranks. Numbers give the rank.}
+  \label{fig:national_2016}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{National ranking of the scenarios, weather year <<year>>. Mean utility, <<ci>> HDI and probability of rank~1 over <<draws>> posterior draws. Scenarios in the same tie group do not differ clearly.}
+  \label{tab:national_2016}
+  \input{tables/national_ranking_2016.tex}
+\end{table}
+
+Clear differences in rank correspond to small differences in choice probability. In a direct comparison, <<pw.alpine_pv.re_mix.p>> of citizens would choose Alpine PV over RE MIX (HDI <<pw.alpine_pv.re_mix.low>> to <<pw.alpine_pv.re_mix.high>>). Against MIX, the share is <<pw.alpine_pv.mix.p>> (<<pw.alpine_pv.mix.low>> to <<pw.alpine_pv.mix.high>>). Against the last scenario, EP2050+ (5\,TWh constraint), it is <<pw.alpine_pv.ep2050_5_twh_constraint.p>> (<<pw.alpine_pv.ep2050_5_twh_constraint.low>> to <<pw.alpine_pv.ep2050_5_twh_constraint.high>>).
+
+\section{Drivers of the ranking}\label{sec:results_drivers}
+
+Imports and land use, not the price, separate Alpine PV from the scenarios with a similar or lower price. Figure~\ref{fig:drivers} splits the utility difference between <<drv.n>> scenarios and Alpine PV into the contributions of the attributes. EP2050+ changes the price by <<attr.ep2050.price>>, Alpine PV by <<attr.alpine_pv.price>>, and the price contributes <<drv.ep2050.cost>> to their difference. EP2050+ imports <<attr.ep2050.import>> of its final energy, and the import share contributes <<drv.ep2050.import>> of the total difference of <<drv.ep2050.total>>. MIX and S/CCGT (Fossil) + DACCS gain <<drv.mix.cost>> and <<drv.s_ccgt_fossil_daccs.cost>> through their lower price. Their import shares of <<attr.mix.import>> and <<attr.s_ccgt_fossil_daccs.import>> contribute <<drv.mix.import>> and <<drv.s_ccgt_fossil_daccs.import>>, and gas power <<drv.mix.gas_share>> and <<drv.s_ccgt_fossil_daccs.gas_share>>. RE MIX gains <<drv.re_mix.cost>> through the price, while land use contributes <<drv.re_mix.land>>. RE MIX uses <<attr.re_mix.land>> of the area for wind and open-field PV, Alpine PV <<attr.alpine_pv.land>>.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/drivers_shared_axis_2016.pdf}
+  \caption{Contribution of each attribute to the utility difference between <<drv.n>> scenarios and Alpine PV in Switzerland, weather year <<year>>, posterior mean. Negative values favour Alpine PV. Other: biomass, coal, nuclear and transmission.}
+  \label{fig:drivers}
+\end{figure}
+
+% Alternative: one panel per scenario, not used in the text.
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=\linewidth]{figures/drivers_utility_difference_2016.pdf}
+%   \caption{Contribution of each attribute to the utility difference between <<drv.n>> scenarios and Alpine PV in Switzerland, weather year <<year>>, posterior mean. Negative values favour Alpine PV. Other: biomass, coal, nuclear and transmission.}
+%   \label{fig:drivers_panels}
+% \end{figure}
+
+The price places EP2050+ (5\,TWh constraint) last, while ownership hardly separates the scenarios. Its price rises by <<attr.ep2050_5_twh_constraint.price>>, the largest increase of all scenarios. The price contributes <<drv.ep2050_5_twh_constraint.cost>> and its import share of <<attr.ep2050_5_twh_constraint.import>> contributes <<drv.ep2050_5_twh_constraint.import>> to its difference of <<drv.ep2050_5_twh_constraint.total>>. The contribution of ownership lies between <<ctr.ownership_min>> and <<ctr.ownership_max>> in all scenarios.
+
+The price change follows the system cost change almost linearly, but the preference ranking does not follow the cost ranking. Figure~\ref{fig:cost_price} plots both changes, computed from the result files. Their correlation is <<cost.price_corr>>, and one percentage point of cost change gives <<cost.price_slope>> percentage points of price change. The computed cost changes differ from Table~3 of Mellot et al.~\cite{mellot2024} by at most <<cost.max_dev_mellot>> percentage points. <<cost.cheapest>> and <<cost.second_cheapest>> are the two cheapest scenarios but rank <<nat.mix.rank>> and <<nat.s_ccgt_fossil_daccs.rank>>. Alpine PV is only the <<cost.ref_cost_rank>>th cheapest scenario.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/cost_vs_price_change_2016.pdf}
+  \caption{System cost change against EP2050+ and price change against today for all scenarios, weather year <<year>>. Both values are computed from the result files. Dashed line: linear fit.}
+  \label{fig:cost_price}
+\end{figure}
+
+\section{Language groups}\label{sec:results_languages}
+
+German-speaking and French-speaking Switzerland agree on rank~1 and on the groups of tied ranks at the top and the bottom. Alpine PV has a probability of rank~1 of <<de_ch.alpine_pv.p1>> in DE-CH and <<fr_ch.alpine_pv.p1>> in FR-CH (Figure~\ref{fig:languages}a). In both groups, ranks <<ties2016.de_ch.2.ranks>> are tied and contain the same <<lang.second_group_common>> scenarios, and EP2050+ (5\,TWh constraint) ranks last. The middle ranks differ, but mostly within groups of tied ranks. CHP ranks <<de_ch.chp.rank>> in DE-CH and <<fr_ch.chp.rank>> in FR-CH, MIX <<de_ch.mix.rank>> and <<fr_ch.mix.rank>>. The groups of tied ranks are <<de_ch.tie_groups>> in DE-CH and <<fr_ch.tie_groups>> in FR-CH.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/language_groups_2016.pdf}
+  \caption{(a) Utility of each scenario in German-speaking (DE-CH) and French-speaking Switzerland (FR-CH), weather year <<year>>, posterior mean and <<ci>> HDI. (b) Difference of the coefficients DE-CH minus FR-CH in utility per unit of the attribute, posterior mean and <<ci>> HDI. Filled markers: HDI without zero.}
+  \label{fig:languages}
+\end{figure}
+
+The coefficients of the two groups differ clearly in <<coef.n_clear>> of <<coef.n_attributes>> attributes (Figure~\ref{fig:languages}b). DE-CH weighs the price <<coef.cost_ratio>> times as strongly as FR-CH, with coefficients of <<coef.cost.DE_CH>> (HDI <<coef.cost.DE_CH.low>> to <<coef.cost.DE_CH.high>>) and <<coef.cost.FR_CH>> (<<coef.cost.FR_CH.low>> to <<coef.cost.FR_CH.high>>) per unit of relative price change. The difference is <<coef.cost.difference>> (<<coef.cost.difference.low>> to <<coef.cost.difference.high>>). DE-CH also rejects gas and coal power more strongly, with differences of <<coef.source_gas.difference>> (<<coef.source_gas.difference.low>> to <<coef.source_gas.difference.high>>) and <<coef.source_coal.difference>> (<<coef.source_coal.difference.low>> to <<coef.source_coal.difference.high>>). FR-CH rejects new transmission more strongly, with <<coef.transmission.FR_CH>> against <<coef.transmission.DE_CH>> and a difference of <<coef.transmission.difference>> (<<coef.transmission.difference.low>> to <<coef.transmission.difference.high>>). For the other <<coef.n_not_clear>> attributes, the HDI of the difference includes zero.
+
+\section{Regions}\label{sec:results_regions}
+
+Alpine PV ranks first in <<reg.alpine_pv.n>> of <<reg.n_regions>> regions, which hold <<reg.alpine_pv.pop>> of the population. Figure~\ref{fig:regions_map} shows rank~1 per region and Table~\ref{tab:regions_2016} lists the probabilities. In <<reg.ref.n_above>> of these regions, the probability of rank~1 of Alpine PV is above <<reg.high>>, and it is lowest in <<reg.ref.lowest1.name>> (<<reg.ref.lowest1.p1>>) and <<reg.ref.lowest2.name>> (<<reg.ref.lowest2.p1>>). RE MIX ranks first in <<reg.re_mix.regions>> (<<reg.re_mix.pop>> of the population). S/CCGT (Ren. Methane) ranks first in <<reg.s_ccgt_ren_methane.regions>> (<<reg.s_ccgt_ren_methane.pop>>), S/CCGT (Ren. Methane) + H2 in <<reg.s_ccgt_ren_methane_h2.regions>> (<<reg.s_ccgt_ren_methane_h2.pop>>) and EP2050+ in <<reg.ep2050.regions>> (<<reg.ep2050.pop>>). In <<reg.n_uncertain>> regions, the probability of rank~1 of the first scenario is below <<tie_threshold>>. It is lowest in <<reg.lowest1.name>> (<<reg.lowest1.rank1>>, <<reg.lowest1.p1>>) and <<reg.lowest2.name>> (<<reg.lowest2.rank1>>, <<reg.lowest2.p1>>).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/regions_rank1_map_2016.pdf}
+  \caption{Scenario with rank~1 in each of the <<reg.n_regions>> regions, weather year <<year>>. Hatching marks regions where its probability of rank~1 is below <<tie_threshold>>. Legend: number of regions and share of the population.}
+  \label{fig:regions_map}
+\end{figure}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Scenario with rank~1 in each region, weather year <<year>>, ordered by population. Last column: share of citizens who would choose Alpine PV over MIX. Ticino uses the DE-CH coefficients.}
+  \label{tab:regions_2016}
+  \input{tables/regions_2016.tex}
+\end{table}
+
+Alpine PV is preferred over MIX in every region except <<map.min.region>>. The share of citizens who would choose Alpine PV over MIX ranges from <<map.min.p_mean>> in <<map.min.region>> to <<map.max.p_mean>> in <<map.max.region>>. In <<map.min.region>>, the HDI of <<map.min.p_low>> to <<map.min.p_high>> lies below 50\,\%. Averaging the choice probabilities over the regions gives the same national shares as averaging the utilities, within <<map.max_aggregation_diff>>.
+
+Gas power moves Alpine PV to rank <<fr.ref_rank>> in <<fr.name>>. In <<fr.name>>, <<fr.rank1>> and <<fr.rank2>> do not differ clearly, with probabilities of rank~1 of <<fr.p1>> and <<fr.rank2_p1>>. Alpine PV places gas plants in <<fr.name>> that make up <<fr.alpine_pv.gas>> of the regional capacity, against <<fr.ep2050.gas>> in EP2050+. In the utility difference between Alpine PV and EP2050+, the gas share contributes <<fr.diff.gas_share>>, the lower imports of Alpine PV <<fr.diff.import>> and its price <<fr.diff.cost>>. The total difference is <<fr.diff.total>>.
+
+\section{Fairness across regions}\label{sec:results_fairness}
+
+The regions that host the Alpine PV plants rank other scenarios first. Alpine PV builds <<fair.total_capacity>>\,GW of alpine PV in <<fair.n_affected>> regions, <<fair.affected>>. <<fair.a1.name>> hosts <<fair.a1.capacity>>\,GW on <<fair.a1.land>> of its area, <<fair.a2.name>> <<fair.a2.capacity>>\,GW on <<fair.a2.land>> and <<fair.a3.name>> <<fair.a3.capacity>>\,GW on <<fair.a3.land>>. Open-field PV is zero in all scenarios. <<fair.a1.name>> ranks <<fair.a1.rank1>> first (<<fair.a1.rank1_p1>>) and Alpine PV on rank <<fair.a1.ref_rank>>. <<fair.a2.name>> ranks <<fair.a2.rank1>> first (<<fair.a2.rank1_p1>>) and Alpine PV on rank <<fair.a2.ref_rank>>. <<fair.a3.name>> ranks <<fair.a3.rank1>> first (<<fair.a3.rank1_p1>>) and Alpine PV on rank <<fair.a3.ref_rank>>.
+
+In the host regions, citizens are close to evenly split between Alpine PV and the scenarios of the second national rank group, <<fair.top_group>>. Figure~\ref{fig:fairness} shows, for each scenario and region, the share of citizens who would choose the scenario over the best other scenario of the region. In <<fair.a1.name>>, <<fair.a1.p_min>> to <<fair.a1.p_max>> would choose Alpine PV over the scenarios of the second rank group. In <<fair.a2.name>> the share lies between <<fair.a2.p_min>> and <<fair.a2.p_max>>, in <<fair.a3.name>> between <<fair.a3.p_min>> and <<fair.a3.p_max>>.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fairness_regions_2016.pdf}
+  \caption{Share of citizens who would choose each scenario over the best other scenario of their region, for all <<reg.n_regions>> regions, weather year <<year>>. Bars show the range over the regions, the large point the lowest region. Open markers: regions that host the Alpine PV plants.}
+  \label{fig:fairness}
+\end{figure}
+
+Alpine PV is also the scenario with the best worst case over the regions, the lowest common denominator in this sense. Table~\ref{tab:fairness} lists, for each scenario, its worst regional rank and its lowest share against the best other scenario of a region. For <<fair.maximin.name>>, this lowest share is <<fair.maximin.first.min_p>> in <<fair.maximin.first.min_p_region>> against <<fair.maximin.first.min_p_against>>. The next scenario, <<fair.maximin.second>>, reaches <<fair.maximin.second.min_p>> in <<fair.maximin.second.min_p_region>> against <<fair.maximin.second.min_p_against>>. By the worst rank alone, <<fair.maximin_rank.name>> and <<fair.maximin_rank.second>> do better, with rank <<fair.maximin_rank.first.worst_rank>> at worst against rank <<fair.alpine_pv.worst_rank>> for Alpine PV in <<fair.alpine_pv.worst_rank_regions>>. Their lowest share is <<fair.maximin_rank.first.min_p>> in <<fair.maximin_rank.first.min_p_region>>. Weighting the regions by population does not change the result. With the <<fair.q>> quantile of the population, Alpine PV keeps the highest share, <<fair.weighted.first.q_p>>.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Worst case of each scenario over the <<reg.n_regions>> regions, weather year <<year>>. Lowest share: lowest regional share of citizens choosing the scenario over the best other scenario of the region. Weighted: <<fair.q>> quantile of that share over the population.}
+  \label{tab:fairness}
+  \input{tables/fairness_2016.tex}
+\end{table}
+
+\section{Weather years}\label{sec:results_weather}
+
+Alpine PV ranks first in all three weather years, but its lead over EP2050+ shrinks to an even split. Its probability of rank~1 in Switzerland is <<wy2016.national.p1>> in <<year>>, <<wy2017.national.p1>> in <<wy2017.year>> and <<wy2018.national.p1>> in <<wy2018.year>>. In DE-CH, it is <<wy2016.de_ch.p1>>, <<wy2017.de_ch.p1>> and <<wy2018.de_ch.p1>>, in FR-CH <<wy2016.fr_ch.p1>>, <<wy2017.fr_ch.p1>> and <<wy2018.fr_ch.p1>>. EP2050+ ranks <<wyc2017.ep2050.rank>> in both <<wy2017.year>> and <<wy2018.year>> (Figure~\ref{fig:weather_years}). The utility difference between Alpine PV and EP2050+ falls from <<wy2016.alpine_pv.ep2050.du>> in <<year>> to <<wy2017.alpine_pv.ep2050.du>> in <<wy2017.year>> and <<wy2018.alpine_pv.ep2050.du>> in <<wy2018.year>>. In <<wy2017.year>>, <<wy2017.split>>. In <<wy2018.year>>, <<wy2018.split>>.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/weather_years_ranks.pdf}
+  \caption{Rank of the <<wyc.n_common>> scenarios available in all weather years, Switzerland, weather years <<wy.all_years>>.}
+  \label{fig:weather_years}
+\end{figure}
+
+Rank~1 and the ranks of Wind and CHP stay the same, while other scenarios move by up to <<wyc.max_move>> ranks. Wind ranks <<wyc2016.wind.rank>> and CHP <<wyc2016.chp.rank>> in all three years. Roof PV++ moves from rank <<wyc2016.roof_pv.rank>> in <<year>> to <<wyc2017.roof_pv.rank>> in <<wy2017.year>> and <<wyc2018.roof_pv.rank>> in <<wy2018.year>>, H2 Imports from <<wyc2016.h2_imports.rank>> to <<wyc2017.h2_imports.rank>> and <<wyc2018.h2_imports.rank>>. RE MIX falls from <<wyc2016.re_mix.rank>> to <<wyc2017.re_mix.rank>> and <<wyc2018.re_mix.rank>>, S/CCGT (Fossil) + DACCS from <<wyc2016.s_ccgt_fossil_daccs.rank>> to <<wyc2017.s_ccgt_fossil_daccs.rank>> and MIX from <<wyc2016.mix.rank>> to <<wyc2017.mix.rank>>. Many of these ranks do not differ clearly. The groups of tied ranks are <<wy2017.ties>> in <<wy2017.year>> and <<wy2018.ties>> in <<wy2018.year>>.
+
+The price changes lie closer together in <<wy2017.year>> and <<wy2018.year>>, and imports change with the weather year. In <<year>>, the price changes of the <<wyc.n_common>> scenarios range from <<wy2016.price_min>> to <<wy2016.price_max>>. In <<wy2017.year>> they range from <<wy2017.price_min>> to <<wy2017.price_max>>, in <<wy2018.year>> from <<wy2018.price_min>> to <<wy2018.price_max>>. Roof PV++ imports <<wy2016.roof_pv.import>> of its final energy in <<year>> and <<wy2017.roof_pv.import>> in <<wy2017.year>>.
+
+\section{Sensitivities}\label{sec:results_sensitivity}
+
+The national rank~1 changes in <<sens.list.n_changed>> of <<sens.list.n>> sensitivities in at least one weather year, namely with <<sens.list.changed>>. Of the <<sens.list.n>> sensitivities, <<sens.list.n_all_years>> are computed for all three weather years and <<sens.list.n_main_year>> for <<year>> only (Section~\ref{sec:method_sensitivity}). Table~\ref{tab:sensitivity} lists every case with another rank~1. In <<year>>, S/CCGT (Ren. Methane) ranks first with only electricity costs (<<sens2016.scope_electricity.p1>>), tied with S/CCGT (Ren. Methane) + H2, and S/CCGT (Fossil) + DACCS with import shares from the regional balance (<<sens2016.import_regional_balance.p1>>). In <<wy2017.year>> and <<wy2018.year>>, EP2050+ replaces Alpine PV in <<sens2017.n_changed>> and <<sens2018.n_changed>> cases. It ranks first with regional import shares (<<sens2017.import_regional_balance.p1>> and <<sens2018.import_regional_balance.p1>>) and with the national land share (<<sens2017.land_national_share.p1>> and <<sens2018.land_national_share.p1>>). In <<wy2018.year>>, it also ranks first with taxes per energy carrier (<<sens2018.tax_b.p1>>) and with the two electricity cost variants (<<sens2018.scope_electricity.p1>> and <<sens2018.scope_electricity_fuel.p1>>), with a lead of <<sens2018.scope_electricity.gap>> in utility.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Sensitivities in which the national rank~1 differs from the main analysis, weather years <<wy.all_years>>. Gap to rank~2: mean utility of rank~1 minus rank~2.}
+  \label{tab:sensitivity}
+  \input{tables/sensitivity_rank1_changes.tex}
+\end{table}
+
+All other sensitivities keep Alpine PV on rank~1, including the ownership of wind by the public. Where Alpine PV stays first, its probability of rank~1 is at least <<sens2016.min_p1_kept>> in <<year>>, <<sens2017.min_p1_kept>> in <<wy2017.year>> and <<sens2018.min_p1_kept>> in <<wy2018.year>>. The lowest values occur with <<sens2016.min_p1_kept_variant>> in <<year>> and with <<sens.min_kept_variants>>. Costs in <<price_year>> prices give <<cs.eur2015_to_2025_hicp_ea.p1>> (factor <<cs.eur2015_to_2025_hicp_ea.factor>>) and <<cs.eur2015_to_2025_chf_lik.p1>> (factor <<cs.eur2015_to_2025_chf_lik.factor>>), the exchange rates of <<er.years>> at least <<er.min_p1>>. Ticino with FR-CH or mixed coefficients gives at least <<sens.ticino.min_p1>>. With <<wind.label>>, Alpine PV keeps rank~1 in Switzerland, DE-CH and FR-CH in all three weather years, with at least <<sens2018.own_wind_public.p1>> nationally. Wind ranks <<wind2016.rank_variant>> in <<year>> and <<wind2017.rank_variant>> in <<wy2017.year>> as in the main analysis. In <<wy2018.year>>, it moves from rank <<wind2018.rank_main>> to <<wind2018.rank_variant>>, within the tied ranks <<ties2018.national.5.ranks>> of the main analysis. No pairwise choice probability changes by more than <<wind.max_dp_pct>> percentage points.
+
+Rank~1 of a language group differs from the national rank~1 in <<sens.n_lang_differs>> cases, and a lower reference price moves RE MIX ahead of Alpine PV only in German-speaking Switzerland. In <<year>>, with only electricity costs, DE-CH ranks <<sens2016.scope_electricity.de_ch.rank1>> first (<<sens2016.scope_electricity.de_ch.p1>>) and FR-CH <<sens2016.scope_electricity.fr_ch.rank1>> (<<sens2016.scope_electricity.fr_ch.p1>>). In <<wy2018.year>>, with a 20\,\% lower reference price, DE-CH ranks <<sens2018.pref_minus20.de_ch.rank1>> first (<<sens2018.pref_minus20.de_ch.p1>>). With the two electricity cost variants in <<wy2018.year>>, FR-CH keeps <<sens2018.scope_electricity.fr_ch.rank1>> (<<sens2018.scope_electricity.fr_ch.p1>> and <<sens2018.scope_electricity_fuel.fr_ch.p1>>). When the reference price of all regions is shifted together from <<pref.reg.low>> to <<pref.reg.high>>, <<pref.reg.national.rank1_low>> ranks first in Switzerland at every reference price, with a probability of rank~1 of <<pref.reg.national.p1_low>> at <<pref.reg.low>>. In FR-CH, <<pref.reg.fr_ch.rank1_low>> ranks first throughout. In DE-CH, <<pref.reg.de_ch.switch_scenario>> ranks first below <<pref.reg.de_ch.switch>>, <<pref.reg.de_ch.switch_below>> below today's <<pref.ref>>.

@@ -98,6 +98,26 @@ FIGURE_PARAMS = dict(  # what every figure states (analysis, interval, year), it
                           if len(set(CHOICE_MODEL["coefficients"].values())) == 1 else None),
 )
 PAIRWISE_FORMATS = PNG_PDF
+# Results chapter of the thesis (rules report_numbers, report_figures, report_text): file names of figures and tables
+REPORT = config["report"]
+REPORT_FIGURES = REPORT["output"]["figures"]
+REPORT_TABLES = REPORT["output"]["tables"]
+REPORT_FIGURE_NAMES = {
+    "utility_logit": f"utility_logit_{WEATHER_YEAR}",
+    "national": f"national_ranking_{WEATHER_YEAR}",
+    "drivers": f"drivers_utility_difference_{WEATHER_YEAR}",
+    "drivers_shared": f"drivers_shared_axis_{WEATHER_YEAR}",
+    "languages": f"language_groups_{WEATHER_YEAR}",
+    "regions_map": f"regions_rank1_map_{WEATHER_YEAR}",
+    "fairness": f"fairness_regions_{WEATHER_YEAR}",
+    "weather_years": "weather_years_ranks",
+    "cost_price": f"cost_vs_price_change_{WEATHER_YEAR}",
+}
+REPORT_TABLE_NAMES = {"national": f"national_ranking_{WEATHER_YEAR}", "regions": f"regions_{WEATHER_YEAR}",
+                      "fairness": f"fairness_{WEATHER_YEAR}", "sensitivity": "sensitivity_rank1_changes"}
+REPORT_DATA = ["adjacent_pairs", "tie_groups", "drivers", "cost_price", "coefficients", "regions", "focus_region",
+               "weather_pairs", "weather_ranks", "sensitivity", "utility_logit", "fairness", "fairness_summary",
+               "sensitivity_list", "wind_ownership", "wind_ownership_ranks"]
 REGIONAL_OUTPUTS = [  # part of rule all only with spatial.resolution: regional
     "build/data/utility_rankings_regional.csv",
     "build/data/sensitivity/reference_price_curve_regional.csv",
@@ -119,6 +139,7 @@ rule all:
         "build/data/sensitivity/reference_price_curve.csv",
         expand(FIGURE_PATH, figure=FIGURE_SENSITIVITY, fmt=FIGURE_FORMATS),
         REGIONAL_OUTPUTS if config["spatial"]["resolution"] == "regional" else [],
+        REPORT["output"]["text"],
         "build/test.success"
 
 
@@ -390,6 +411,7 @@ rule cost_scale_regional:
         population = rules.regional_reference.output.population,
         elcom = rules.regional_reference.output.elcom,
         eur_chf = f"build/data/reference/eur_chf_{REFERENCE_YEAR}.json",
+        rates = expand("build/data/reference/eur_chf_{year}.json", year=SENSITIVITY["base_years"]),
         nc = [SCENARIO_DIR / SCENARIOS[s] for s in SCENARIOS],
         choice_model = CHOICE_MODEL["file"]
     output:
@@ -785,6 +807,136 @@ rule plot_sensitivity:
     script: "scripts/make_sensitivity_plot.py"
 
 
+rule fetch_font:
+    message: "Download the font of the report figures (Linux Libertine, fixed release, checksum verified)."
+    params:
+        url = REPORT["font"]["url"],
+        sha256 = REPORT["font"]["sha256"],
+        method = "get"
+    output: REPORT["font"]["file"]
+    log: "build/logs/fetch_font.log"
+    conda: "envs/default.yaml"
+    script: "scripts/fetch_source_file.py"
+
+
+rule report_scenario_data:
+    message: "Exposure of the regions to the plants of each scenario and the import debug table."
+    params:
+        settings = MODEL_SETTINGS,
+        exposure_techs = {**REPORT["exposure_techs"],
+                          "gas": [t for t, s in config["attributes"]["source"].items() if s == "source_gas"]},
+        main_scenarios = list(SCENARIOS),
+        year_scenarios = [(y, s) for y in WEATHER_YEARS for s in SCENARIOS_BY_YEAR[y]],
+        fuel_techs = config["imports"]["fuel_techs"],
+        diesel_techs = config["imports"]["diesel_techs"]
+    input:
+        src = src_modules("scripts/report_scenario_data.py"),
+        canton_area = config["data"]["canton_area"],
+        main_files = [str(SCENARIO_DIR / f) for f in SCENARIOS.values()],
+        all_files = [str(scenario_dir(y) / SCENARIOS_BY_YEAR[y][s]) for y in WEATHER_YEARS for s in SCENARIOS_BY_YEAR[y]]
+    output:
+        exposure = "build/data/report/exposure.csv",
+        debug_csv = REPORT["output"]["debug_imports"] + ".csv",
+        debug_md = REPORT["output"]["debug_imports"] + ".md"
+    log: "build/logs/report_scenario_data.log"
+    conda: "envs/default.yaml"
+    script: "scripts/report_scenario_data.py"
+
+
+rule report_numbers:
+    message: "Numbers and tables of the results chapter (build/data/report)."
+    params:
+        settings = MODEL_SETTINGS,
+        report = REPORT,
+        credible_interval = config["utility"]["credible_interval"],
+        interval_type = config["utility"]["interval_type"],
+        weather_year = WEATHER_YEAR,
+        weather_years = WEATHER_YEARS,
+        choice_model = config["data"]["choice_model"],
+        mobile_share = config["utility"]["mobile_share"],
+        ticino = TICINO,
+        reference_price = ENERGY_REFERENCE["reference"],
+        reference_price_range = SENSITIVITY["reference_price"],
+        reference_year = REFERENCE_YEAR,
+        cost_scale_factors = SENSITIVITY["cost_scale_factors"],
+        cost_scale_conversions = SENSITIVITY["cost_scale_conversions"],
+        template = REPORT["template"],
+        text_output = REPORT["output"]["text"]
+    input:
+        src = src_modules("scripts/report_numbers.py"),
+        choice_model = CHOICE_MODEL["file"],
+        population = rules.regional_reference.output.population,
+        rankings = rules.regional_utility.output.rankings,
+        region_rankings = rules.regional_utility.output.regions,
+        rank1_share = rules.regional_utility.output.rank1_share,
+        contributions = rules.make_plots_regional.output.contributions,
+        final_energy = rules.cost_groups.output.final_energy,
+        pairwise_matrix = rules.pairwise_regional.output.matrix,
+        choice_map = "build/data/pairwise/choice_map_{}_vs_{}_regional.csv".format(*REPORT["map_pair"]),
+        weather_attributes = expand("build/data/weather/{year}/regional_attributes.csv", year=WEATHER_YEARS),
+        scenario_summary = expand("build/data/weather/{year}/scenario_attributes_summary.csv", year=WEATHER_YEARS),
+        weather_rankings = rules.weather_year_summary.output.summary,
+        sensitivity_summary = "docs/sensitivity_summary.csv",
+        reference_price_curve_regional = rules.regional_reference_price.output.curve,
+        reference_price_switches_regional = rules.regional_reference_price.output.switches,
+        cost_scale_curve = rules.cost_scale_regional.output.curve,
+        exposure = rules.report_scenario_data.output.exposure,
+        wind_attributes = expand("docs/sensitivities/{year}/{variant}/regional_attributes.csv", year=WEATHER_YEARS,
+                                 variant=REPORT["wind_variant"])
+    output:
+        numbers_csv = REPORT["output"]["numbers"] + ".csv",
+        numbers_md = REPORT["output"]["numbers"] + ".md",
+        table_national = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['national']}.tex",
+        table_regions = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['regions']}.tex",
+        table_sensitivity = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['sensitivity']}.tex",
+        table_fairness = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['fairness']}.tex",
+        data = expand("build/data/report/{name}.csv", name=REPORT_DATA)
+    log: "build/logs/report_numbers.log"
+    conda: "envs/default.yaml"
+    script: "scripts/report_numbers.py"
+
+
+rule report_figures:
+    message: "Figures of the results chapter (build/figures/pdf)."
+    params:
+        settings = MODEL_SETTINGS,
+        report = REPORT,
+        names = REPORT_FIGURE_NAMES,
+        boundaries = MAPS["boundaries"],
+        crs = MAPS["crs"],
+        tolerance = MAPS["simplify_tolerance_m"],
+        weather_year = WEATHER_YEAR,
+        weather_years = WEATHER_YEARS,
+        credible_interval = config["utility"]["credible_interval"],
+        interval_type = config["utility"]["interval_type"]
+    input:
+        src = src_modules("scripts/report_figures.py"),
+        boundaries = rules.fetch_boundaries.output[0],
+        font = rules.fetch_font.output[0],
+        numbers = rules.report_numbers.output.numbers_csv,
+        data = rules.report_numbers.output.data,
+        rankings = rules.regional_utility.output.rankings
+    output: expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_FIGURE_NAMES.values())
+    log: "build/logs/report_figures.log"
+    conda: "envs/maps.yaml"
+    script: "scripts/report_figures.py"
+
+
+rule report_text:
+    message: "Results chapter (build/04_Results.tex): the text template with the numbers of results_numbers.csv."
+    input:
+        src = src_modules("scripts/report_text.py"),
+        template = REPORT["template"],
+        numbers = rules.report_numbers.output.numbers_csv,
+        figures = rules.report_figures.output,
+        tables = [rules.report_numbers.output.table_national, rules.report_numbers.output.table_regions,
+                  rules.report_numbers.output.table_fairness, rules.report_numbers.output.table_sensitivity]
+    output: REPORT["output"]["text"]
+    log: "build/logs/report_text.log"
+    conda: "envs/default.yaml"
+    script: "scripts/report_text.py"
+
+
 rule dag_dot:
     message: "Rule graph of the workflow (snakemake --rulegraph, with the Python running this workflow)."
     output: temp("build/dag.dot")
@@ -911,7 +1063,8 @@ rule test:
         cost_scale_search = SENSITIVITY["cost_scale_search"],
         ticino = TICINO,
         languages = MAPS["languages"],
-        region_languages = config["regions"]["language"]
+        region_languages = config["regions"]["language"],
+        report = REPORT
     input:
         test_dir = "tests",
         tests = map(str, Path("tests").glob("**/test_*.py")),
@@ -981,6 +1134,16 @@ rule test:
         reference_sensitivity_crossings = config["reference"]["sensitivity_crossings"],
         reference_sensitivity_base_years = config["reference"]["sensitivity_base_years"],
         reference_sensitivity_switches = config["reference"]["sensitivity_switches"],
+        eur_chf_rates = rules.cost_scale_regional.input.rates,
+        report_numbers = rules.report_numbers.output.numbers_csv,
+        report_template = REPORT["template"],
+        methods = REPORT["methods_file"],
+        bib = REPORT["bib_file"],
+        report_text = rules.report_text.output[0],
+        report_tie_groups = "build/data/report/tie_groups.csv",
+        docs_tie_groups = "docs/tie_groups.csv",
+        report_figures = rules.report_figures.output,
+        report_tables = rules.report_text.input.tables,
         figure_sensitivity = expand(FIGURE_PATH, figure=FIGURE_SENSITIVITY, fmt=PNG_PDF),
         reference_figure_sensitivity = expand("{path}.{fmt}", path=config["reference"]["figure_sensitivity"], fmt=PNG_PDF)
     log: TEST_REPORT
