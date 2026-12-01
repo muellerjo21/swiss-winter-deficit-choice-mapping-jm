@@ -180,6 +180,20 @@ N.add("logit.ref.du", logit.set_index("scenario_id").loc[REF, "du_mean"], "utili
 N.add("logit.ref.p", logit.set_index("scenario_id").loc[REF, "p_mean"], "probability", S1,
       f"share choosing {name(REF)} over {name(base_logit)}", src_logit)
 
+# Choice shares if citizens chose among all scenarios at once (multinomial logit, figure choice_shares; not in the
+# text): per draw and region P(i) = exp(U_i) / sum_j exp(U_j) without respondent intercept, population-weighted over the
+# regions, then mean and HDI over the draws; (a) all scenarios, (b) without report.choice_shares_excluded
+share_rows = []
+for variant, dropped in (("all", []), ("reduced", R["choice_shares_excluded"])):
+    ids = [s for s in u_main.index if s not in dropped]
+    per_draw = sum(weights[r] * np.exp(region_samples_main[r][ids].sub(region_samples_main[r][ids].max(axis=1), axis=0))
+                   .pipe(lambda e: e.div(e.sum(axis=1), axis=0)) for r in weights.index)
+    for s in ids:
+        lo_, hi_ = credible_interval(per_draw[s], CI, CI_TYPE)
+        share_rows.append({"variant": variant, "scenario_id": s, "n_scenarios": len(ids),
+                           "share_mean": float(per_draw[s].mean()), "share_low": lo_, "share_high": hi_})
+pd.DataFrame(share_rows).to_csv(OUT_DATA / "choice_shares.csv", index=False)
+
 # ---------------------------------------------------------------------------------------------------------------------
 # 4.2 Drivers: attribute contributions to the utility difference to the reference scenario
 # ---------------------------------------------------------------------------------------------------------------------

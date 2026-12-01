@@ -4,7 +4,10 @@
   maps.languages.majority_of and its share, and the 95 % confidence interval of each count (± % as published).
   "X" (too few observations, not published) becomes NaN.
 - Municipalities (maps.language_areas): language area of every municipality; the code list is read from the export
-  itself and matched to the language keys by maps.languages.columns."""
+  itself and matched to the language keys by maps.languages.columns.
+- Districts (maps.district_languages): persons per main language and district (structural survey, pooled years),
+  shares of the total, and the key of the district geometry (canton code and district name as in swissBOUNDARIES3D,
+  or the canton for cantons without districts). "X" (not published) becomes NaN."""
 import sys
 from pathlib import Path
 
@@ -62,6 +65,51 @@ def canton_shares(path: str, cfg: dict) -> pd.DataFrame:
     return t
 
 
+def district_key(name: str, cfg: dict) -> tuple[str, str]:
+    """(kind, key) of a district label: ("canton", "") for cantons without districts (cfg canton_prefixes), else
+    ("district", name as in swissBOUNDARIES3D): first part of bilingual names, prefixes removed, articles replaced,
+    no spaces around "/"."""
+    name = str(name).strip()
+    if any(name.startswith(prefix) for prefix in cfg["canton_prefixes"]):
+        return "canton", ""
+    name = name.split(" / District")[0].split(" / Distretto")[0]
+    for prefix in cfg["prefixes"]:
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    for article, replacement in cfg["articles"].items():
+        if name.startswith(article):
+            name = replacement + name[len(article):]
+            break
+    return "district", name.replace(" / ", "/").strip()
+
+
+def district_shares(path: str, cfg: dict, columns: dict) -> pd.DataFrame:
+    raw = pd.read_excel(path, sheet_name=cfg["sheet"], header=None, dtype=object)
+    header_row = next(i for i, row in raw.iterrows() if cfg["total_column"] in row.astype(str).str.strip().tolist())
+    header = raw.iloc[header_row].astype(str).str.strip()
+    total_col = header[header == cfg["total_column"]].index[0]
+    lang_cols = {language_key(label, columns): col for col, label in header.items()
+                 if col > total_col and pd.notna(label) and label not in ("", "nan")}
+    codes = set(CANTON_NAME_TO_CODE.values())
+    rows = []
+    for _, row in raw.iloc[header_row + 1:].iterrows():
+        cells = [c for c in row[:total_col] if pd.notna(c)]
+        if len(cells) != 2 or str(cells[0]).strip() not in codes:
+            continue                                   # header, Switzerland or footnotes
+        canton, label = str(cells[0]).strip(), str(cells[1]).strip()
+        kind, key = district_key(label, cfg)
+        out = {"canton": canton, "label": label, "kind": kind, "key": key, "total": float(row[total_col])}
+        for lang, col in lang_cols.items():
+            count = pd.to_numeric(row[col], errors="coerce")
+            out[lang] = count
+            out[f"share_{lang}"] = count / out["total"]
+        rows.append(out)
+    t = pd.DataFrame(rows)
+    if sorted(t["canton"].unique()) != sorted(codes):
+        raise ValueError(f"cantons in {path}: {sorted(t['canton'].unique())}")
+    return t
+
+
 def municipality_areas(path: str, cfg: dict, columns: dict) -> pd.DataFrame:
     sheets = pd.read_excel(path, sheet_name=None, header=None, dtype=object)
     raw = sheets[cfg["sheet"]]
@@ -91,3 +139,5 @@ if __name__ == "__main__":
     canton_shares(snakemake.input.languages, p.languages).to_csv(snakemake.output.cantons, index=False)
     municipality_areas(snakemake.input.areas, p.areas, p.languages["columns"]).to_csv(
         snakemake.output.municipalities, index=False)
+    district_shares(snakemake.input.districts, p.districts, p.languages["columns"]).to_csv(
+        snakemake.output.districts, index=False)

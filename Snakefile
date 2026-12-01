@@ -102,6 +102,7 @@ PAIRWISE_FORMATS = PNG_PDF
 REPORT = config["report"]
 REPORT_FIGURES = REPORT["output"]["figures"]
 REPORT_TABLES = REPORT["output"]["tables"]
+# Figures of rule report_figures (the figures of the text, except pairwise_national_2016 of rule report_build_figures)
 REPORT_FIGURE_NAMES = {
     "utility_logit": f"utility_logit_{WEATHER_YEAR}",
     "national": f"national_ranking_{WEATHER_YEAR}",
@@ -111,13 +112,15 @@ REPORT_FIGURE_NAMES = {
     "regions_map": f"regions_rank1_map_{WEATHER_YEAR}",
     "fairness": f"fairness_regions_{WEATHER_YEAR}",
     "weather_years": "weather_years_ranks",
+    "language_map": "language_regions_map",
     "cost_price": f"cost_vs_price_change_{WEATHER_YEAR}",
+    "choice_shares": f"choice_shares_all_{WEATHER_YEAR}",       # not in the text (yet)
 }
 REPORT_TABLE_NAMES = {"national": f"national_ranking_{WEATHER_YEAR}", "regions": f"regions_{WEATHER_YEAR}",
                       "fairness": f"fairness_{WEATHER_YEAR}", "sensitivity": "sensitivity_rank1_changes"}
 REPORT_DATA = ["adjacent_pairs", "tie_groups", "drivers", "cost_price", "coefficients", "regions", "focus_region",
                "weather_pairs", "weather_ranks", "sensitivity", "utility_logit", "fairness", "fairness_summary",
-               "sensitivity_list", "wind_ownership", "wind_ownership_ranks"]
+               "sensitivity_list", "wind_ownership", "wind_ownership_ranks", "choice_shares"]
 REGIONAL_OUTPUTS = [  # part of rule all only with spatial.resolution: regional
     "build/data/utility_rankings_regional.csv",
     "build/data/sensitivity/reference_price_curve_regional.csv",
@@ -577,6 +580,7 @@ rule make_plots_regional:
         mobile_share = config["utility"]["mobile_share"],
         # fig6 top axis: national reference price (cost_scope energy: p_ref; otherwise the ElCom median, input elcom)
         reference_price = ENERGY_REFERENCE["reference"] if COST_SCOPE == "energy" else None,
+        rank1_colors = config["report"]["scenario_colors"],  # fig7: a colour of its own for every scenario on rank 1
         **FIGURE_PARAMS
     input:
         src = src_modules("scripts/make_plots_regional.py"),
@@ -714,17 +718,33 @@ rule language_shares:
     params:
         settings = MODEL_SETTINGS,
         languages = MAPS["languages"],
-        areas = MAPS["language_areas"]
+        areas = MAPS["language_areas"],
+        districts = MAPS["district_languages"]
     input:
         src = src_modules("scripts/language_shares.py"),
         languages = rules.fetch_languages.output[0],
-        areas = rules.fetch_language_areas.output[0]
+        areas = rules.fetch_language_areas.output[0],
+        districts = MAPS["district_languages"]["file"]
     output:
         cantons = "build/data/regional/language_shares_canton.csv",
-        municipalities = "build/data/regional/language_areas_municipality.csv"
+        municipalities = "build/data/regional/language_areas_municipality.csv",
+        districts = "build/data/regional/language_shares_district.csv"
     log: "build/logs/language_shares.log"
     conda: "envs/language.yaml"
     script: "scripts/language_shares.py"
+
+
+rule fetch_district_languages:
+    message: "Download the BFS main languages per district (structural survey {params.period}, checksum verified)."
+    params:
+        url = MAPS["district_languages"]["url"],
+        sha256 = MAPS["district_languages"]["sha256"],
+        method = "get",
+        period = MAPS["district_languages"]["period"]
+    output: MAPS["district_languages"]["file"]
+    log: "build/logs/fetch_district_languages.log"
+    conda: "envs/default.yaml"
+    script: "scripts/fetch_source_file.py"
 
 
 rule language_map:
@@ -908,18 +928,94 @@ rule report_figures:
         weather_year = WEATHER_YEAR,
         weather_years = WEATHER_YEARS,
         credible_interval = config["utility"]["credible_interval"],
-        interval_type = config["utility"]["interval_type"]
+        interval_type = config["utility"]["interval_type"],
+        languages = MAPS["languages"],
+        districts = MAPS["district_languages"],
+        ticino = TICINO
     input:
         src = src_modules("scripts/report_figures.py"),
         boundaries = rules.fetch_boundaries.output[0],
         font = rules.fetch_font.output[0],
         numbers = rules.report_numbers.output.numbers_csv,
         data = rules.report_numbers.output.data,
-        rankings = rules.regional_utility.output.rankings
-    output: expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_FIGURE_NAMES.values())
+        rankings = rules.regional_utility.output.rankings,
+        district_shares = rules.language_shares.output.districts
+    output:
+        pdf = expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_FIGURE_NAMES.values()),
+        preview = expand("{dir}/{name}.png", dir=REPORT["preview_dir"], name=REPORT_FIGURE_NAMES.values())
     log: "build/logs/report_figures.log"
     conda: "envs/maps.yaml"
     script: "scripts/report_figures.py"
+
+
+rule report_build_figures:
+    message: "Build figures of the results chapter (fig2, fig3, fig4, fig7, fig9, fig11, fairness) without titles."
+    params:
+        settings = MODEL_SETTINGS,
+        targets = REPORT["build_figures"],
+        font = REPORT["font"],
+        language_map_name = FIGURE_LANGUAGE_MAP,
+        fairness_name = "fairness_regions_regional",
+        width_in = REPORT["figure_width_in"],
+        preview_dpi = REPORT["preview_dpi"],
+        min_font = REPORT["min_font_pt"],
+        mobile_share = config["utility"]["mobile_share"],
+        rank1_colors = REPORT["scenario_colors"],
+        decimals = PAIRWISE["decimals"],
+        weather_years = WEATHER_YEARS,
+        weather_year = WEATHER_YEAR,
+        region_names = REPORT["region_names"],
+        **FIGURE_PARAMS
+    input:
+        src = src_modules("scripts/report_build_figures.py"),
+        font = rules.fetch_font.output[0],
+        attributes = rules.regional_attributes.output.attributes,
+        rankings = rules.regional_utility.output.rankings,
+        regions = rules.regional_utility.output.regions,
+        contributions = rules.make_plots_regional.output.contributions,
+        matrix = rules.pairwise_regional.output.matrix,
+        weather = rules.weather_year_summary.output.summary,
+        fairness = "build/data/report/fairness.csv"
+    output:
+        pdf = [f"{REPORT_FIGURES}/{t['target']}.pdf" for s, t in REPORT["build_figures"].items()
+               if s != FIGURE_LANGUAGE_MAP],
+        preview = [f"{REPORT['preview_dir']}/{t['target']}.png" for s, t in REPORT["build_figures"].items()
+                   if s != FIGURE_LANGUAGE_MAP]
+    log: "build/logs/report_build_figures.log"
+    conda: "envs/default.yaml"
+    script: "scripts/report_build_figures.py"
+
+
+rule report_language_figure:
+    message: "Language map fig12 for the results chapter without titles."
+    params:
+        settings = MODEL_SETTINGS,
+        boundaries = MAPS["boundaries"],
+        crs = MAPS["crs"],
+        tolerance = MAPS["simplify_tolerance_m"],
+        languages = MAPS["languages"],
+        areas = MAPS["language_areas"],
+        ticino = TICINO,
+        choice_model = config["data"]["choice_model"],
+        coefficients = CHOICE_MODEL["coefficients"],
+        name = FIGURE_LANGUAGE_MAP,
+        target = REPORT["build_figures"][FIGURE_LANGUAGE_MAP],
+        font = REPORT["font"],
+        width_in = REPORT["figure_width_in"],
+        preview_dpi = REPORT["preview_dpi"],
+        min_font = REPORT["min_font_pt"]
+    input:
+        src = src_modules("scripts/report_language_figure.py"),
+        font = rules.fetch_font.output[0],
+        boundaries = rules.fetch_boundaries.output[0],
+        cantons = rules.language_shares.output.cantons,
+        municipalities = rules.language_shares.output.municipalities
+    output:
+        pdf = f"{REPORT_FIGURES}/{REPORT['build_figures'][FIGURE_LANGUAGE_MAP]['target']}.pdf",
+        preview = f"{REPORT['preview_dir']}/{REPORT['build_figures'][FIGURE_LANGUAGE_MAP]['target']}.png"
+    log: "build/logs/report_language_figure.log"
+    conda: "envs/maps.yaml"
+    script: "scripts/report_language_figure.py"
 
 
 rule report_text:
@@ -928,7 +1024,8 @@ rule report_text:
         src = src_modules("scripts/report_text.py"),
         template = REPORT["template"],
         numbers = rules.report_numbers.output.numbers_csv,
-        figures = rules.report_figures.output,
+        figures = [*rules.report_figures.output.pdf, *rules.report_build_figures.output.pdf,
+                   rules.report_language_figure.output.pdf],
         tables = [rules.report_numbers.output.table_national, rules.report_numbers.output.table_regions,
                   rules.report_numbers.output.table_fairness, rules.report_numbers.output.table_sensitivity]
     output: REPORT["output"]["text"]
@@ -1142,7 +1239,7 @@ rule test:
         report_text = rules.report_text.output[0],
         report_tie_groups = "build/data/report/tie_groups.csv",
         docs_tie_groups = "docs/tie_groups.csv",
-        report_figures = rules.report_figures.output,
+        report_figures = rules.report_text.input.figures,
         report_tables = rules.report_text.input.tables,
         figure_sensitivity = expand(FIGURE_PATH, figure=FIGURE_SENSITIVITY, fmt=PNG_PDF),
         reference_figure_sensitivity = expand("{path}.{fmt}", path=config["reference"]["figure_sensitivity"], fmt=PNG_PDF)

@@ -8,6 +8,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
 from config import LANGUAGE_REGION_WEIGHTS
 from make_graphics import figure_settings, make_all_regional
+from plot_style import SERIES
 from regional import load_regional_model, population_weights, region_coefficients, regional_utilities
 
 
@@ -28,4 +29,5 @@ if __name__ == "__main__":
         float(p.reference_price) if p.reference_price is not None
         else json.loads(Path(snakemake.input.elcom).read_text())["total_rp_kwh"], figure_settings("regional", p, cost),
         model_path=snakemake.input.choice_model, out_dir=Path(snakemake.output.figures[0]).parent.parent,
-        mobile_share=p.mobile_share, coefficients=coefficients).to_csv(snakemake.output.contributions, index=False)
+        mobile_share=p.mobile_share, coefficients=coefficients,
+        rank1_colors={s: SERIES[i] for s, i in p.rank1_colors.items()}).to_csv(snakemake.output.contributions, index=False)

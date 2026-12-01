@@ -216,13 +216,17 @@ def contributions_table(contributions: dict) -> pd.DataFrame:
 
 
 def fig_contributions(contributions: dict, fs: FigureSettings, centered: bool, name: str, note: str,
-                      out_dir: Path) -> None:
+                      out_dir: Path, stacked: bool = False) -> None:
     """centered=True: each segment = contribution minus the mean of that attribute over all scenarios (per
     group). Constant terms vanish; what remains visible is what explains the utility differences. The diamond
     then sits at U - mean(U) (= sum of the visible segments); the top axis is shifted by mean(U) and shows the
-    true utility there."""
+    true utility there. stacked=True: the three groups one below the other (panels (a)-(c), scenario names in every
+    panel, x label in the bottom panel only), for a narrow page."""
     order = list(fs.order)
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6.4), sharey=True)
+    if stacked:
+        fig, axes = plt.subplots(3, 1, figsize=(6.5, 8.6), sharex=True)
+    else:
+        fig, axes = plt.subplots(1, 3, figsize=(15, 6.4), sharey=True)
     for ax, group in zip(axes, GROUPS):
         contrib = contributions[group]
         offset = contrib.sum(axis=1).mean() if centered else 0.0  # mean(U) over the scenarios
@@ -244,8 +248,10 @@ def fig_contributions(contributions: dict, fs: FigureSettings, centered: bool, n
             top = ax.secondary_xaxis("top", functions=(lambda x, o=offset: x + o, lambda x, o=offset: x - o))
             top.set_xlabel("Total utility ◆", fontsize=9.5, color=TEXT_SECONDARY)
             top.tick_params(labelsize=9, colors=TEXT_SECONDARY)
-            ax.set_title(fs.title(group), loc="left", fontweight="bold", pad=34, fontsize=11)
-            ax.set_xlabel("Deviation from the scenario mean\n" + CONTRIBUTION_LABEL)
+            if not stacked:                           # stacked: panels (a)-(c) instead of titles
+                ax.set_title(fs.title(group), loc="left", fontweight="bold", pad=34, fontsize=11)
+            if not stacked or group == GROUPS[-1]:
+                ax.set_xlabel("Deviation from the scenario mean\n" + CONTRIBUTION_LABEL)
         else:
             ax.set_title(fs.title(group), loc="left", fontweight="bold", fontsize=11)
             ax.set_xlabel("Contribution to utility\n" + CONTRIBUTION_LABEL)
@@ -253,15 +259,24 @@ def fig_contributions(contributions: dict, fs: FigureSettings, centered: bool, n
         ax.set_axisbelow(True)
         ax.spines["left"].set_visible(False)
         ax.tick_params(axis="y", length=0)
-    axes[0].set_yticks(np.arange(len(order))[::-1])
-    axes[0].set_yticklabels([display_name(s) for s in order])
+    for ax in (axes if stacked else axes[:1]):
+        ax.set_yticks(np.arange(len(order))[::-1])
+        ax.set_yticklabels([display_name(s) for s in order])
+    if stacked:
+        for ax, letter in zip(axes, "abc"):
+            ax.text(-0.02, 1.12, f"({letter})", transform=ax.transAxes, ha="right", va="bottom", fontweight="bold")
     lo = min(a.get_xlim()[0] for a in axes); hi = max(a.get_xlim()[1] for a in axes)
     for a in axes:
         a.set_xlim(lo, hi)
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.55, 1.1),
-               title=r"Contribution $\tilde\beta_k \cdot z_k$ of the attribute", title_fontsize=10)
-    fig.tight_layout()
+    if stacked:
+        fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.0),
+                   title=r"Contribution $\tilde\beta_k \cdot z_k$ of the attribute", title_fontsize=10)
+        fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=0.8)
+    else:
+        fig.legend(handles, labels, loc="upper center", ncol=4, frameon=False, bbox_to_anchor=(0.55, 1.1),
+                   title=r"Contribution $\tilde\beta_k \cdot z_k$ of the attribute", title_fontsize=10)
+        fig.tight_layout()
     footnote(fig, note + "\n" + fs.order_note, fs)
     save(fig, name + fs.suffix, out_dir)
 
@@ -634,9 +649,12 @@ REGION_TILES = {
 REGION_TILE_LABELS = {"BL_BS": "BL/BS", "AI_AR": "AI/AR", "NW_OW": "NW/OW"}
 
 
-def fig_rank1_by_region(regions: pd.DataFrame, fs: FigureSettings, out_dir: Path) -> None:
+def fig_rank1_by_region(regions: pd.DataFrame, fs: FigureSettings, out_dir: Path, colors: dict = None) -> None:
     """Schematic tile map: scenario with rank 1 (posterior-mean utility) per region, with its P(rank 1).
-    Scenario colours as in all figures; bold outline = FR-CH; excluded regions hatched."""
+    Scenario colours as in all figures; colors (scenario -> colour, report.scenario_colors) gives the scenarios that
+    are grey elsewhere a colour of their own, so that every scenario on rank 1 is distinguishable; bold outline =
+    FR-CH; excluded regions hatched."""
+    color = (lambda s: colors.get(s, fs.color(s))) if colors else fs.color
     first = regions[regions["rank"] == 1].set_index("region")
     fig, ax = plt.subplots(figsize=(8.0, 5.6))
     size = 0.92
@@ -644,7 +662,7 @@ def fig_rank1_by_region(regions: pd.DataFrame, fs: FigureSettings, out_dir: Path
         x, y = col, -row
         label = REGION_TILE_LABELS.get(region, region)
         if region in first.index:
-            fill = fs.color(first.loc[region, "scenario_id"])
+            fill = color(first.loc[region, "scenario_id"])
             text = text_color_on(matplotlib.colors.to_rgba(fill))
             fr = first.loc[region, "language"] == "FR-CH"
             ax.add_patch(plt.Rectangle((x - size / 2, y - size / 2), size, size, facecolor=fill,
@@ -664,7 +682,7 @@ def fig_rank1_by_region(regions: pd.DataFrame, fs: FigureSettings, out_dir: Path
     ax.set_aspect("equal")
     ax.axis("off")
     leaders = [s for s in fs.order if s in set(first["scenario_id"])]
-    handles = [plt.Rectangle((0, 0), 1, 1, facecolor=fs.color(s), edgecolor="white", label=display_name(s))
+    handles = [plt.Rectangle((0, 0), 1, 1, facecolor=color(s), edgecolor="white", label=display_name(s))
                for s in leaders]
     handles.append(plt.Rectangle((0, 0), 1, 1, facecolor="white", edgecolor=TEXT_PRIMARY, linewidth=2.2,
                                  label="FR-CH (bold outline)"))
@@ -709,7 +727,7 @@ def make_all_regional(attributes: pd.DataFrame, weights: pd.Series, rankings: pd
                       regions: pd.DataFrame, share: pd.DataFrame, curve: pd.DataFrame, switches: pd.DataFrame,
                       national_samples: dict, national_reference: float, fs: FigureSettings,
                       model_path: Path, out_dir: Path, mobile_share: float,
-                      coefficients: dict = None) -> pd.DataFrame:
+                      coefficients: dict = None, rank1_colors: dict = None) -> pd.DataFrame:
     """Figures of the regional main analysis (suffix _regional; list in the Snakefile: FIGURES_REGIONAL).
     coefficients: region -> coefficient set (regional.region_coefficients); None = those of the language region.
     Returns the absolute contributions per group and scenario (fig3/figA1) with their totals."""
@@ -731,7 +749,7 @@ def make_all_regional(attributes: pd.DataFrame, weights: pd.Series, rankings: pd
     fig_slope_regions(rankings, fs, out_dir)
     fig_cost_vs_preference(first, fs, model_path, out_dir, mobile_share, national_samples)
     fig_reference_price_shift(curve, switches, national_reference, fs, out_dir)
-    fig_rank1_by_region(regions, fs, out_dir)
+    fig_rank1_by_region(regions, fs, out_dir, rank1_colors)
     fig_rank1_population_share(share, rankings, fs, out_dir)
     return contributions_table(contributions)
 
@@ -835,9 +853,11 @@ def scenario_order_note(order: list, cost: pd.Series, by_cost: bool) -> str:
 
 
 def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path, decimals: int,
-                        name: str = "fig9_pairwise_choice_probability", formats=("png", "pdf")) -> None:
+                        name: str = "fig9_pairwise_choice_probability", formats=("png", "pdf"),
+                        show_interval: bool = True, cell_unit: str = "%") -> None:
     """Lower triangle incl. diagonal: P(scenario 1 (row) > scenario 2 (column)) in %, expected value large,
-    credible interval small below. Colour: orange (0 %) - beige (50 %) - blue (100 %)."""
+    credible interval small below (show_interval); cell_unit after the values ("" when the unit is on the colour
+    bar only). Colour: orange (0 %) - beige (50 %) - blue (100 %)."""
     order = matrix.sort_values("row").drop_duplicates("row")["scenario_1"].tolist()
     n = len(order)
     lower = matrix[matrix["column"] <= matrix["row"]]
@@ -847,8 +867,10 @@ def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path,
     image = ax.imshow(np.ma.masked_invalid(grid), cmap=CHOICE_CMAP, vmin=0, vmax=1, aspect="equal")
     for _, r in lower.iterrows():
         color = text_color_on(CHOICE_CMAP(r["p_mean"]))
-        ax.text(r["column"], r["row"] - 0.1, f"{100 * r['p_mean']:.{decimals}f}%", ha="center", va="center",
-                fontsize=11.5, fontweight="bold", color=color)
+        ax.text(r["column"], r["row"] - (0.1 if show_interval else 0), f"{100 * r['p_mean']:.{decimals}f}{cell_unit}",
+                ha="center", va="center", fontsize=11.5, fontweight="bold", color=color)
+        if not show_interval:
+            continue
         ax.text(r["column"], r["row"] + 0.25, f"({100 * r['p_low']:.{decimals}f}–{100 * r['p_high']:.{decimals}f}%)",
                 ha="center", va="center", fontsize=7.8, color=color)
     labels = [display_name(s) for s in order]

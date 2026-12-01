@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -18,6 +19,7 @@ from matplotlib.patches import Patch
 sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
 from config import LANGUAGE_GROUPS, SCENARIO_DISPLAY_NAMES
 from maps import load_region_geometries
+from language_map import language_colors
 from plot_style import GRID, NEUTRAL, SERIES, TEXT_PRIMARY, TEXT_SECONDARY
 
 p = snakemake.params
@@ -61,8 +63,12 @@ def name(scenario: str) -> str:
 
 
 def save(fig, key: str) -> None:
+    """Vector PDF (no timestamp: reproducible) and a PNG preview in report.preview_dir."""
     Path(OUT[key]).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT[key], metadata={"CreationDate": None, "ModDate": None})   # no timestamp: reproducible file
+    fig.savefig(OUT[key], metadata={"CreationDate": None, "ModDate": None})
+    preview = Path(R["preview_dir"]) / f"{p.names[key]}.png"
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(preview, dpi=R["preview_dpi"])
     plt.close(fig)
 
 
@@ -80,10 +86,12 @@ def overlaps(box, boxes) -> float:
                for o in boxes)
 
 
-def labelled_points(fig, ax, x: pd.Series, y: pd.Series, digits: int, y_digits: int = None) -> None:
-    """One marker per scenario in its colour, labelled directly; scenarios at the same point (rounded to `digits`, e.g.
-    S/CCGT (Ren. Methane) and + H2) share one marker split in their two colours and one label. Labels go to the free
-    position (greedy, 8 directions x 3 distances) that overlaps least with other labels and markers."""
+def labelled_points(fig, ax, x: pd.Series, y: pd.Series, digits: int, y_digits: int = None, uniform: str = None,
+                    lines: list = ()) -> None:
+    """One marker per scenario in its colour (or `uniform` for all), labelled directly; scenarios at the same point
+    (rounded to `digits`, e.g. S/CCGT (Ren. Methane) and + H2) share one marker split in their two colours and one
+    label. Labels go to the free position (greedy, 8 directions x 3 distances) that overlaps least with other labels,
+    markers and the line segments `lines` ((x0, y0, x1, y1) in data coordinates, e.g. HDI lines)."""
     y_digits = digits if y_digits is None else y_digits
     points = pd.DataFrame({"x": x, "y": y}).groupby([x.round(digits), y.round(y_digits)], sort=False)
     fig.canvas.draw()
@@ -93,7 +101,9 @@ def labelled_points(fig, ax, x: pd.Series, y: pd.Series, digits: int, y_digits: 
         ids = list(members.index)
         px_, py_ = members["x"].mean(), members["y"].mean()
         style = dict(markersize=6, markeredgecolor="white", markeredgewidth=0.8, zorder=4)
-        if len({color(s) for s in ids}) == 1:
+        if uniform is not None:
+            ax.plot(px_, py_, "o", color=uniform, **style)
+        elif len({color(s) for s in ids}) == 1:
             ax.plot(px_, py_, "o", color=color(ids[0]), **style)
         else:
             ax.plot(px_, py_, "o", color=color(ids[0]), markerfacecoloralt=color(ids[1]), fillstyle="left", **style)
@@ -102,6 +112,10 @@ def labelled_points(fig, ax, x: pd.Series, y: pd.Series, digits: int, y_digits: 
         names = [name(ids[0])] + [name(s).replace(name(ids[0]), "").strip() or name(s) for s in ids[1:]]
         label = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
         items.append((px_, py_, label))
+    for x0, y0, x1, y1 in lines:                     # line segments as obstacles: boxes along the segment
+        for f_ in np.linspace(0, 1, 12):
+            q = ax.transData.transform((x0 + f_ * (x1 - x0), y0 + f_ * (y1 - y0)))
+            marker_boxes.append((q[0] - 3, q[1] - 3, q[0] + 3, q[1] + 3))
     axes_box = ax.get_window_extent(renderer)
     candidates = [(dx * r_, dy * r_) for r_ in (7, 14, 22)
                   for dx, dy in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)]]
@@ -132,7 +146,8 @@ rk = pd.read_csv(snakemake.input.rankings).set_index("scenario_id")
 ties = pd.read_csv(DATA["tie_groups"])
 
 # ---------------------------------------------------------------------------------------------------------------------
-# National ranking: mean utility and HDI per scenario, tie groups as alternating bands
+# National ranking: mean utility and HDI per scenario, all scenarios alike; tie groups as alternating bands, labelled
+# with their number at the right
 # ---------------------------------------------------------------------------------------------------------------------
 nat = rk.sort_values("rank_national")
 low = [c for c in rk.columns if c.startswith("utility_national_") and c.endswith("_low")][0]
@@ -144,9 +159,11 @@ for g, members in t_main.groupby("tie_group"):
     rows = [list(nat.index).index(s) for s in members.index]
     if g % 2 == 0:
         ax.axhspan(min(rows) - 0.5, max(rows) + 0.5, color=GRID, alpha=0.6, linewidth=0, zorder=0)
+    ax.text(1.01, (min(rows) + max(rows)) / 2, f"Group {g}", transform=ax.get_yaxis_transform(), ha="left",
+            va="center", fontsize=R["figure_font_size"] - 1.5, color=TEXT_SECONDARY)
 for i, (s, r) in enumerate(nat.iterrows()):
-    ax.plot([r[low], r[high]], [i, i], color=color(s), linewidth=2, solid_capstyle="round", zorder=2)
-    ax.plot(r["utility_national"], i, "o", color=color(s), markersize=5.5, markeredgecolor="white",
+    ax.plot([r[low], r[high]], [i, i], color=TEXT_SECONDARY, linewidth=2, solid_capstyle="round", zorder=2)
+    ax.plot(r["utility_national"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
             markeredgewidth=0.8, zorder=3)
 ax.set_yticks(y, [f"{int(r['rank_national'])}  {name(s)}" for s, r in nat.iterrows()])
 ax.invert_yaxis()
@@ -180,47 +197,68 @@ fig.supxlabel(f"Contribution to the utility difference to {name(REF)} [{DASH}]",
 save(fig, "drivers")
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Language groups: (a) utility per scenario in DE-CH and FR-CH, (b) difference of the coefficients DE-CH - FR-CH
+# Language groups (panels one below the other): (a) utility per scenario in DE-CH and FR-CH, (b) coefficients of DE-CH
+# and FR-CH per attribute,
+# both with HDI; * = attribute whose difference DE-CH - FR-CH has an HDI without 0. Group colours as in the language
+# map (maps.languages.group_language)
 # ---------------------------------------------------------------------------------------------------------------------
 coef = pd.read_csv(DATA["coefficients"])
 de, fr = LANGUAGE_GROUPS
-marker = {de: dict(marker="o", markerfacecolor=TEXT_PRIMARY, markeredgecolor=TEXT_PRIMARY),
-          fr: dict(marker="o", markerfacecolor="white", markeredgecolor=TEXT_PRIMARY)}
+group_color = {g: language_colors(p.languages)[lang] for g, lang in p.languages["group_language"].items()}
 offset = {de: -0.17, fr: 0.17}
-fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(W, 3.6), layout="constrained", gridspec_kw={"width_ratios": [1.15, 1]})
+sep = R["language_separate_attributes"]       # attributes with their own small panel (own x axis), e.g. land use
+fig = plt.figure(figsize=(W, 7.4), layout="constrained")
+panels = fig.subplot_mosaic([["a", "a"], ["b", "sep"]], gridspec_kw={
+    "height_ratios": [len(nat), len(coef["attribute"].unique()) - len(sep)], "width_ratios": [4, 1]})
+ax_a, ax_b, ax_s = panels["a"], panels["b"], panels["sep"]
 for i, s in enumerate(nat.index):
     for g in LANGUAGE_GROUPS:
         tag = g.replace("-", "_")
-        lo, hi = [c for c in rk.columns if c.startswith(f"utility_{tag}_") and c.endswith("_low")][0], None
+        lo = [c for c in rk.columns if c.startswith(f"utility_{tag}_") and c.endswith("_low")][0]
         hi = lo.replace("_low", "_high")
-        ax_a.plot([rk.loc[s, lo], rk.loc[s, hi]], [i + offset[g]] * 2, color=TEXT_SECONDARY, linewidth=1.1, zorder=2)
-        ax_a.plot(rk.loc[s, f"utility_{tag}"], i + offset[g], markersize=4.5, linestyle="none", zorder=3, **marker[g])
+        ax_a.plot([rk.loc[s, lo], rk.loc[s, hi]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
+        ax_a.plot(rk.loc[s, f"utility_{tag}"], i + offset[g], "o", color=group_color[g], markersize=4.5,
+                  markeredgecolor="white", markeredgewidth=0.6, zorder=3)
 ax_a.set_yticks(np.arange(len(nat)), [name(s) for s in nat.index])
 ax_a.invert_yaxis()
-ax_a.set_xlabel(f"Utility, mean and {CI}\n[{DASH}]")
+ax_a.set_xlabel(f"Utility, mean and {CI} [{DASH}]")
 ax_a.tick_params(axis="y", length=0)
 ax_a.spines["left"].set_visible(False)
 xgrid(ax_a)
 ax_a.text(-0.02, 1.01, "(a)", transform=ax_a.transAxes, ha="right", va="bottom", fontweight="bold")
-d = coef[coef["group"] == "difference"].reset_index(drop=True)
-for i, r in d.iterrows():
-    ax_b.plot([r["low"], r["high"]], [i, i], color=TEXT_PRIMARY if r["excludes_zero"] else NEUTRAL, linewidth=1.6,
-              zorder=2)
-    ax_b.plot(r["mean"], i, "s", markersize=4.5, zorder=3, color=TEXT_PRIMARY if r["excludes_zero"] else NEUTRAL,
-              markerfacecolor=TEXT_PRIMARY if r["excludes_zero"] else "white")
+attrs = [a for a in coef.loc[coef["group"] == "difference", "attribute"] if a not in sep]
+clear = set(coef.loc[(coef["group"] == "difference") & coef["excludes_zero"], "attribute"])
+for i, a in enumerate(attrs):
+    for g in LANGUAGE_GROUPS:
+        r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
+        ax_b.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
+        ax_b.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
+                  markeredgewidth=0.6, zorder=3)
 zero_line(ax_b)
-ax_b.set_yticks(np.arange(len(d)), [R["attribute_names"][a] for a in d["attribute"]])
+ax_b.set_yticks(np.arange(len(attrs)), [R["attribute_names"][a] + (" *" if a in clear else "") for a in attrs])
 ax_b.invert_yaxis()
-ax_b.set_xlabel(f"Coefficient {de} − {fr}\n[utility per unit]")
+ax_b.set_xlabel("Coefficient [utility per unit of attribute]")
 ax_b.tick_params(axis="y", length=0)
 ax_b.spines["left"].set_visible(False)
 xgrid(ax_b)
 ax_b.text(-0.02, 1.01, "(b)", transform=ax_b.transAxes, ha="right", va="bottom", fontweight="bold")
-fig.legend(handles=[*(Line2D([], [], linestyle="none", markersize=4.5, label=g, **marker[g]) for g in LANGUAGE_GROUPS),
-                    Line2D([], [], marker="s", color=TEXT_PRIMARY, markersize=4.5, label=f"(b) {CI} without 0"),
-                    Line2D([], [], marker="s", color=NEUTRAL, markerfacecolor="white", markersize=4.5,
-                           label=f"(b) {CI} with 0")], loc="outside upper center", ncol=4, handletextpad=0.3,
-           columnspacing=1.2)
+rows_s = np.arange(len(sep)) + (len(attrs) - len(sep)) / 2      # centred, same row height as panel (b)
+for i, a in zip(rows_s, sep):
+    for g in LANGUAGE_GROUPS:
+        r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
+        ax_s.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
+        ax_s.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
+                  markeredgewidth=0.6, zorder=3)
+zero_line(ax_s)
+ax_s.set_ylim(ax_b.get_ylim())
+ax_s.set_yticks(rows_s, [R["attribute_names"][a] + (" *" if a in clear else "") for a in sep])
+ax_s.tick_params(axis="y", length=0)
+ax_s.spines["left"].set_visible(False)
+ax_s.set_xlabel("Coefficient")
+xgrid(ax_s)
+fig.legend(handles=[Line2D([], [], marker="o", color=group_color[g], markeredgecolor="white", markersize=5, label=g)
+                    for g in LANGUAGE_GROUPS], loc="outside upper center", ncol=2, handletextpad=0.3,
+           columnspacing=1.5)
 save(fig, "languages")
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -261,12 +299,19 @@ ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(0, 0), ncol=2, bord
 save(fig, "regions_map")
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Weather years: rank of the scenarios available in all years, Switzerland
+# Weather years: rank in Switzerland per weather year; scenarios with a run in the main year only as a single point
 # ---------------------------------------------------------------------------------------------------------------------
 wr = pd.read_csv(DATA["weather_ranks"]).set_index("scenario_id")
 wr.columns = [int(c) for c in wr.columns]
 years = list(p.weather_years)
-fig, ax = plt.subplots(figsize=(W, 3.5), layout="constrained")
+only_main = [s for s in rk.index if s not in wr.index]          # scenarios with a run in the main year only
+n_ranks = len(rk)
+fig, ax = plt.subplots(figsize=(W, 3.7), layout="constrained")
+for s in only_main:
+    rank = rk.loc[s, "rank_national"]
+    ax.plot(p.weather_year, rank, "o", color=color(s), markersize=4.5, markeredgecolor="white", markeredgewidth=0.6,
+            zorder=3)
+    ax.text(p.weather_year - 0.08, rank, name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
 for s, r in wr.sort_values(years[0]).iterrows():
     highlighted = s in R["scenario_colors"]
     ax.plot(years, r[years], color=color(s), linewidth=2 if highlighted else 1.2, marker="o", markersize=4.5,
@@ -274,8 +319,8 @@ for s, r in wr.sort_values(years[0]).iterrows():
     ax.text(years[0] - 0.08, r[years[0]], name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
     ax.text(years[-1] + 0.08, r[years[-1]], name(s), ha="left", va="center", fontsize=R["figure_font_size"] - 1)
 ax.set_xticks(years, [str(y) for y in years])
-ax.set_yticks(range(1, len(wr) + 1))
-ax.set_ylim(len(wr) + 0.5, 0.5)
+ax.set_yticks(range(1, n_ranks + 1))
+ax.set_ylim(n_ranks + 0.5, 0.5)
 ax.set_xlim(years[0] - 2.4, years[-1] + 2.4)
 ax.set_ylabel(f"Rank in Switzerland [{DASH}]")
 ax.set_xlabel("Weather year")
@@ -326,10 +371,13 @@ ax_a.set_ylim(0, 100)
 ax_a.text(-0.02, 1.01, "(a)", transform=ax_a.transAxes, ha="right", va="bottom", fontweight="bold")
 d = np.linspace(lo_ - pad, hi_ + pad, 200)
 ax_b.plot(d, 100 * logistic(d), color=NEUTRAL, linewidth=1.0, zorder=1)
+hdi_lines = []
 for s, r in lg.iterrows():
     if s != R["logit_base_scenario"]:
-        ax_b.plot([r["du_low"], r["du_high"]], [100 * r["p_mean"]] * 2, color=color(s), linewidth=1.6, zorder=2,
+        ax_b.plot([r["du_low"], r["du_high"]], [100 * r["p_mean"]] * 2, color=TEXT_SECONDARY, linewidth=1.6, zorder=2,
                   solid_capstyle="round")
+        hdi_lines.append((r["du_low"], 100 * r["p_mean"], r["du_high"], 100 * r["p_mean"]))
+curve_segments = [(a, 100 * logistic(a), c, 100 * logistic(c)) for a, c in zip(d[:-1:20], d[20::20])]
 ax_b.set_xlim(lo_ - pad, hi_ + pad)
 ax_b.set_ylim(100 * logistic(lo_ - pad), 100 * logistic(hi_ + pad))
 ax_b.set_xlabel(f"Utility difference to {base} [{DASH}]")
@@ -340,7 +388,9 @@ ax_b.text(-0.02, 1.01, "(b)", transform=ax_b.transAxes, ha="right", va="bottom",
 ax_b.axvline(0, color=TEXT_SECONDARY, linewidth=0.7, zorder=1)      # the base scenario itself: dU = 0, 50 %
 ax_b.axhline(50, color=TEXT_SECONDARY, linewidth=0.7, zorder=1)
 pts = lg.drop(index=R["logit_base_scenario"])
-labelled_points(fig, ax_b, pts["du_mean"], 100 * pts["p_mean"], digits=2, y_digits=0)   # near points share a label
+labelled_points(fig, ax_b, pts["du_mean"], 100 * pts["p_mean"], digits=2, y_digits=0,   # near points share a label
+                uniform=TEXT_PRIMARY, lines=hdi_lines + curve_segments + [
+                    (lo_ - pad, 50, hi_ + pad, 50), (0, ax_b.get_ylim()[0], 0, ax_b.get_ylim()[1])])
 save(fig, "utility_logit")
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -400,3 +450,105 @@ handles += [Line2D([], [], marker=mk, linestyle="none", color=TEXT_PRIMARY, mark
                    label=R["region_names"][r_]) for r_, mk in markers.items()]
 fig.legend(handles=handles, loc="outside upper center", ncol=len(handles), handletextpad=0.3, columnspacing=1.0)
 save(fig, "fairness")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Language map: (a) share of French as main language per district (BFS structural survey, maps.district_languages),
+# where Italian is the largest of the three languages the share of Italian; cantons without districts as a whole;
+# (b) coefficient group of every Calliope region, Ticino hatched. Thin boundaries only.
+# ---------------------------------------------------------------------------------------------------------------------
+from config import CANTON_LANGUAGE, CANTON_NUMBER_TO_CODE
+import geopandas as gpd
+import shapely
+
+dl = p.districts
+shares = pd.read_csv(snakemake.input.district_shares)
+for lang in ("de", "fr", "it"):
+    shares[f"share_{lang}"] = shares[f"share_{lang}"].fillna(0.0)      # "X": not published (4 or fewer observations)
+gpkg = f"/vsizip/{snakemake.input.boundaries}/{b['member']}"
+districts = gpd.read_file(gpkg, layer=dl["district_layer"], columns=["name", "kantonsnummer", "icc"])
+districts = districts[districts["icc"] == "CH"].to_crs(p.crs)
+districts["canton"] = districts["kantonsnummer"].map(CANTON_NUMBER_TO_CODE)
+districts["key"] = districts["name"].str.strip()
+for article in dl["geometry_articles"]:
+    districts["key"] = districts["key"].str.removeprefix(article)
+cantons_geo = gpd.read_file(gpkg, layer=b["layer"], columns=["kantonsnummer"]).to_crs(p.crs)
+cantons_geo["canton"] = cantons_geo["kantonsnummer"].map(CANTON_NUMBER_TO_CODE)
+cantons_geo = cantons_geo.dissolve(by="canton").reset_index()
+part_d = districts.merge(shares[shares["kind"] == "district"], on=["canton", "key"], how="outer", indicator=True)
+if (part_d["_merge"] != "both").any():
+    raise ValueError(f"districts not matched between table and geometry: "
+                     f"{part_d.loc[part_d['_merge'] != 'both', ['canton', 'key', '_merge']].values.tolist()}")
+part_c = cantons_geo.merge(shares[shares["kind"] == "canton"], on="canton", how="inner")
+units = gpd.GeoDataFrame(pd.concat([part_d.drop(columns="_merge"), part_c], ignore_index=True), crs=p.crs)
+units["geometry"] = shapely.force_2d(units.geometry.values)
+if p.tolerance > 0:
+    units["geometry"] = units.geometry.simplify(p.tolerance)
+lang_color = language_colors(p.languages)
+lo_s, hi_s = dl["share_range"]
+
+
+def ramp(color_, value):
+    """White (lowest share) to the full colour (highest share)."""
+    w = float(np.clip((value - lo_s) / (hi_s - lo_s), 0, 1))
+    return tuple(1 - w + w * c for c in matplotlib.colors.to_rgb(color_))
+
+
+italian = (units["share_it"] > units["share_fr"]) & (units["share_it"] > units["share_de"])
+fills = [ramp(lang_color["it"], r["share_it"]) if it else ramp(lang_color["fr"], r["share_fr"])
+         for (_, r), it in zip(units.iterrows(), italian)]
+fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(W, 3.0), layout="constrained")
+units.plot(ax=ax_a, color=fills, edgecolor=GRID, linewidth=0.3)
+group_color = {g: lang_color[lang] for g, lang in p.languages["group_language"].items()}
+regions_geo = geo[["region", "geometry"]].copy()
+regions_geo["group"] = regions_geo["region"].map(CANTON_LANGUAGE)
+own = regions_geo[regions_geo["group"].notna()]
+own.plot(ax=ax_b, color=own["group"].map(group_color).tolist(), edgecolor="white", linewidth=0.4)
+none_ = regions_geo[regions_geo["group"].isna()]
+fill_ti = group_color.get(p.ticino, NEUTRAL)
+plt.rcParams["hatch.color"] = "white"
+none_.plot(ax=ax_b, color=fill_ti, edgecolor="white", linewidth=0.4, hatch="////")
+for ax_, letter in ((ax_a, "(a)"), (ax_b, "(b)")):
+    ax_.set_axis_off()
+    ax_.set_aspect("equal")
+    ax_.text(0.0, 1.0, letter, transform=ax_.transAxes, ha="left", va="top", fontweight="bold")
+for i, lang in enumerate(("fr", "it")):
+    cax = ax_a.inset_axes([0.02 + 0.5 * i, -0.12, 0.42, 0.045])
+    cmap = matplotlib.colors.ListedColormap([ramp(lang_color[lang], v) for v in np.linspace(lo_s, hi_s, 64)])
+    bar = fig.colorbar(plt.cm.ScalarMappable(norm=plt.Normalize(100 * lo_s, 100 * hi_s), cmap=cmap), cax=cax,
+                       orientation="horizontal")
+    bar.outline.set_visible(False)
+    bar.set_ticks([100 * lo_s, 50, 100 * hi_s])
+    bar.set_label(f"{p.languages['names'][lang]} [% of population]", fontsize=R["figure_font_size"] - 1)
+handles = [Patch(facecolor=group_color[g], edgecolor="white", label=f"{g} coefficients") for g in group_color]
+handles.append(Patch(facecolor=fill_ti, edgecolor="white", hatch="////",
+                     label=f"Ticino ({p.ticino} coefficients)"))
+ax_b.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.0, -0.02), ncol=1, borderaxespad=0,
+            handlelength=1.6)
+save(fig, "language_map")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Choice shares among all scenarios at once (multinomial logit): (a) all scenarios, (b) without
+# report.choice_shares_excluded; mean and HDI over the draws, sorted by share, dashed line at the equal share 1/n.
+# Style of the national ranking (all scenarios alike).
+# ---------------------------------------------------------------------------------------------------------------------
+cs_ = pd.read_csv(DATA["choice_shares"])
+variants = list(cs_["variant"].drop_duplicates())
+fig, axes = plt.subplots(len(variants), 1, figsize=(W, 6.4), layout="constrained", sharex=True,
+                         gridspec_kw={"height_ratios": [cs_["variant"].eq(v).sum() for v in variants]})
+for ax, v, letter in zip(axes, variants, "abcdefg"):
+    d = cs_[cs_["variant"] == v].sort_values("share_mean", ascending=False).reset_index(drop=True)
+    for i, r in d.iterrows():
+        ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i, i], color=TEXT_SECONDARY, linewidth=2,
+                solid_capstyle="round", zorder=2)
+        ax.plot(100 * r["share_mean"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
+                markeredgewidth=0.8, zorder=3)
+    ax.axvline(100 / d["n_scenarios"].iloc[0], color=TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (4, 3)), zorder=1)
+    ax.set_yticks(np.arange(len(d)), [name(s) for s in d["scenario_id"]])
+    ax.invert_yaxis()
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    xgrid(ax)
+    ax.text(-0.02, 1.01, f"({letter})", transform=ax.transAxes, ha="right", va="bottom", fontweight="bold")
+axes[-1].set_xlabel(f"Choice share among all scenarios, mean and {CI} [%]")
+save(fig, "choice_shares")

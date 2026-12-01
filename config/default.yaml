@@ -346,6 +346,29 @@ maps:
         bilingual_cantons: [BE, FR, VS, GR]
         # Language of each coefficient group of regions.language (same colour in both maps)
         group_language: {DE-CH: de, FR-CH: fr}
+    # Main languages per district (language map of the results chapter): BFS, structural survey 2022-2024 pooled,
+    # "Hauptsprachen nach Bezirk" (table T40.02.01.08.09, order no. su-d-40.02.01.08.09-2024, published 26 Mar 2026),
+    # permanent resident population in private households, several main languages per person possible; fixed BFS
+    # asset, checksum verified. Districts are matched to swissBOUNDARIES3D (layer district_layer) by canton and name:
+    # prefixes are removed, articles replaced, the part after " / " of bilingual names dropped; rows of cantons without
+    # districts (canton_prefixes) take the canton geometry.
+    district_languages:
+        url: https://dam-api.bfs.admin.ch/hub/api/dam/assets/36491978/master
+        sha256: a395a249f2b224203cc3ccdbece031275bd9d51691b1d0dcfc19b6fbd81bc116
+        file: data/raw/su-d-40.02.01.08.09-2024.xlsx
+        period: 2022-2024
+        sheet: Bezirke
+        total_column: Total Bevölkerung
+        district_layer: tlm_bezirksgebiet
+        canton_prefixes: ["Kanton ", "Canton de ", "Canton du "]
+        prefixes: ["Arrondissement administratif ", "Bezirk ", "Region ", "Wahlkreis ", "Verwaltungskreis ", "Amt ",
+                   "Distretto di ", "Distretto della ", "Distretto "]
+        articles: {"District de la ": "", "District des ": "", "District de l'": "", "District du ": "",
+                   "District d'": "", "District de ": ""}
+        # leading articles of the geometry names, removed before matching (e.g. "La Broye", "Les Franches-Montagnes")
+        geometry_articles: ["La ", "Les ", "Le ", "L'"]
+        # Colour scales of the map: share of French (all districts) and, where Italian is the majority, of Italian
+        share_range: [0.0, 1.0]
     language_areas:
         # BFS Raumgliederungen, typology "Sprachgebiete 2020" (HR_SPRGEB2020) per municipality, status 1 Jan 2025
         # (as swissBOUNDARIES3D 2025-01); export of the BFS query tool (HTTP POST). The export is generated on
@@ -640,6 +663,11 @@ report:
     # Wind ownership sensitivity (run of scripts/sensitivity_runs.sh) and the scenario it concerns most
     wind_variant: own_wind_public
     wind_scenario: policy_wind_x2
+    # Language figure, panel (b): attributes shown in a small panel of their own (scale far from the others)
+    language_separate_attributes: [land]
+    # Choice shares among all scenarios at once (figure choice_shares_all): variant (b) without these scenarios
+    # (S/CCGT (Ren. Methane) + H2 is practically identical to S/CCGT (Ren. Methane) and would split its share)
+    choice_shares_excluded: [policy_sccgt_plus_h2]
     # Base scenario of the utility figure (utility difference and choice probability against this scenario)
     logit_base_scenario: baseline_no_self_sufficiency_result_4H
     # Region whose utility is decomposed in the text
@@ -728,6 +756,29 @@ report:
         italic: LinLibertine_RIah.ttf
         bold: LinLibertine_RBah.ttf
         bold_italic: LinLibertine_RBIah.ttf
+    # Figures of the text: build figures exported by plot_style.ReportExport (rules report_build_figures,
+    # report_language_figure) with their own style, only without titles and figure_width_in wide; font_scale: factor on
+    # all font sizes, height_factor: factor on the height scaled with the width, tight: recompute the layout. PNG previews
+    # in preview_dir. fairness_regions_regional: the fairness figure in the style of fig2.
+    # The figures of the text are those of rule report_figures; the build exports keep the suffix _build (not in the
+    # text) except fig9 (pairwise_national_2016, in the text, without the HDI in the cells so that it is readable).
+    build_figures:
+        fig2_utility_forest_regional: {target: national_ranking_2016_build, font_scale: 0.9}
+        # stacked: the three panels one below the other (at most 22 cm high at 16 cm width)
+        fig3_utility_contributions_regional: {target: drivers_2016_build, font_scale: 0.85, stacked: true}
+        fig4_rank_de_vs_fr_regional: {target: language_groups_2016_build, font_scale: 0.9}
+        fig7_rank1_by_region_regional: {target: regions_rank1_map_2016_build, font_scale: 0.8}
+        fig9_pairwise_choice_probability_regional: {target: pairwise_national_2016, font_scale: 0.65,
+                                                    height_factor: 1.4, tight: true, show_interval: false,
+                                                    cell_unit: ""}
+        fig11_rank_by_weather_year_regional: {target: weather_years_ranks_build, font_scale: 0.6, height_factor: 1.3}
+        fig12_language_map: {target: language_regions_map_build, font_scale: 0.65, height_factor: 1.2}
+        fairness_regions_regional: {target: fairness_regions_2016_build, font_scale: 0.9}
+    # All figures of the text: no titles, no footnotes or explanatory text in the figure (the caption carries them),
+    # no font below min_font_pt
+    min_font_pt: 7
+    preview_dir: build/figures/preview
+    preview_dpi: 150
     # Figures: width (inches, = \linewidth of the thesis: 16 cm) and font size (pt) of all report figures
     figure_width_in: 6.3
     figure_font_size: 9

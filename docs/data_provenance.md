@@ -171,3 +171,15 @@ data/raw/ (not in git).
 - **Consistency with the analysis**: tests/test_languages.py checks that the coefficient group of every region
   (regions.language) is the majority language of its population in the BFS table (merged regions: summed counts)
   and that Ticino, without a group, has a majority language without a group (Italian).
+
+## Main languages per district (language map of the results chapter, downloaded 29 Nov 2026)
+
+- **Source**: BFS, Strukturerhebung, table "Hauptsprachen nach Bezirk, 2022-2024 kumuliert" (T40.02.01.08.09, order
+  no. su-d-40.02.01.08.09-2024, published 26 Mar 2026), permanent resident population in private households, several
+  main languages per person possible; "X" = 4 or fewer observations, not published (taken as 0 in the map).
+- **Download**: https://dam-api.bfs.admin.ch/hub/api/dam/assets/36491978/master (asset page
+  https://statistik.admin.ch/de/asset/36491978), rule `fetch_district_languages`, file
+  `data/raw/su-d-40.02.01.08.09-2024.xlsx`, sha256 `a395a249f2b224203cc3ccdbece031275bd9d51691b1d0dcfc19b6fbd81bc116`.
+- **Geometry**: swissBOUNDARIES3D 2025-01, layer `tlm_bezirksgebiet` (134 districts in 17 cantons) and the canton
+  geometry for the 9 cantons without districts; all 143 table rows matched by canton and name
+  (`maps.district_languages` in `config/default.yaml`).

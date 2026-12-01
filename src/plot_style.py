@@ -6,6 +6,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.text
 from matplotlib.colors import LinearSegmentedColormap
 
 from intervals import credible_interval_label
@@ -133,3 +134,89 @@ def save(fig, name: str, out_dir, formats=("png", "pdf", "svg")) -> None:
     for fmt in formats:
         fig.savefig(out_dir / fmt / f"{name}.{fmt}", **options[fmt])
     plt.close(fig)
+
+
+class ReportExport:
+    """Exports figures of the pipeline for the thesis without changing their style: while active, save() of the given
+    modules (e.g. make_graphics, language_map) does not write the normal figure files but, for the figure names in
+    `targets` (name -> {target, font_scale, height_factor, tight}), a vector PDF out_dir/<target>.pdf and a PNG preview
+    preview_dir/<target>.png. The only changes: no axes titles and no figure-level text (title, footnotes and notes:
+    the caption carries them; titles of colour bars stay, they label the scale), width width_in (height scaled with
+    it, times height_factor), all font sizes times font_scale but at least min_font, and the layout recomputed with
+    tight_layout if tight is true. Figures not in targets are discarded."""
+
+    def __init__(self, modules: list, targets: dict, out_dir, preview_dir, width_in: float, preview_dpi: int,
+                 min_font: float = 0):
+        self.modules, self.targets, self.width_in, self.preview_dpi = modules, targets, width_in, preview_dpi
+        self.min_font = min_font
+        self.out_dir, self.preview_dir = Path(out_dir), Path(preview_dir)
+        self.saved, self._original = [], {}
+
+    def save(self, fig, name: str, out_dir=None, formats=None) -> None:
+        t = self.targets.get(name)
+        if t is None:
+            plt.close(fig)
+            return
+        if t.get("keep_layout", False):              # as built, only the footnote (figure-level text) removed
+            for text in fig.texts:
+                text.set_text("")
+            self._write(fig, t)
+            return
+        for ax in fig.axes:
+            if not hasattr(ax, "_colorbar"):
+                for loc in ("left", "center", "right"):
+                    ax.set_title("", loc=loc)
+        if fig._suptitle is not None:
+            fig._suptitle.set_text("")
+        for text in fig.texts:                      # figure titles and footnotes set as figure text
+            text.set_text("")
+        w, h = fig.get_size_inches()
+        fig.set_size_inches(self.width_in, h * self.width_in / w * t.get("height_factor", 1.0))
+        for text in fig.findobj(matplotlib.text.Text):
+            text.set_fontsize(max(text.get_fontsize() * t["font_scale"], self.min_font))
+        if t.get("tight", False):
+            fig.tight_layout()
+        self._write(fig, t)
+
+    def _write(self, fig, t: dict) -> None:
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.preview_dir.mkdir(parents=True, exist_ok=True)
+        fig.savefig(self.out_dir / f"{t['target']}.pdf", metadata={"CreationDate": None})
+        fig.savefig(self.preview_dir / f"{t['target']}.png", dpi=self.preview_dpi)
+        self.saved.append(t["target"])
+        plt.close(fig)
+
+    def __enter__(self):
+        for m in self.modules:
+            self._original[m] = m.save
+            m.save = self.save
+        return self
+
+    def __exit__(self, *exc):
+        for m, f in self._original.items():
+            m.save = f
+        missing = [t["target"] for t in self.targets.values() if t["target"] not in self.saved]
+        if not exc[0] and missing:
+            raise RuntimeError(f"figures not exported: {missing}")
+        return False
+
+
+def use_font(archive: str, members: dict, fallback: str = "DejaVu Sans") -> str:
+    """Registers the font files `members` (regular, italic, bold, bold_italic: file names inside the tar archive, e.g.
+    report.font) in Matplotlib for this run only and makes them the font of text, numbers and mathtext; glyphs the
+    font lacks (e.g. ◆) come from `fallback`. Returns the family name."""
+    import tarfile
+    import tempfile
+    from matplotlib import font_manager
+    folder = Path(tempfile.mkdtemp(prefix="report_font_"))
+    with tarfile.open(archive) as tar:
+        for key in ("regular", "italic", "bold", "bold_italic"):
+            member = next(m for m in tar.getmembers() if Path(m.name).name == members[key])
+            (folder / members[key]).write_bytes(tar.extractfile(member).read())
+            font_manager.fontManager.addfont(str(folder / members[key]))
+    family = font_manager.FontProperties(fname=str(folder / members["regular"])).get_name()
+    plt.rcParams.update({"font.family": [family, fallback], "mathtext.fontset": "custom", "mathtext.rm": family,
+                         "mathtext.it": f"{family}:italic", "mathtext.bf": f"{family}:bold", "mathtext.sf": family,
+                         "mathtext.tt": family, "mathtext.cal": family,
+                         "axes.unicode_minus": True})
+    return family

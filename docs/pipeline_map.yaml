@@ -214,6 +214,11 @@ rules:
     text: >-
       Karten der paarweisen Wahlwahrscheinlichkeit pro Region für {n_map_pairs} Szenariopaare, je mit Farbbereich
       {map_range} und {map_range_variant}; prüft auch, dass jede Region genau eine Geometrie hat.
+  fetch_district_languages:
+    group: data
+    text: >-
+      Lädt die BFS-Tabelle "Hauptsprachen nach Bezirk" (Strukturerhebung, drei Jahre kumuliert) als festes
+      Asset mit Prüfsumme, für die Sprachkarte des Results-Teils.
   language_map:
     group: out
     text: >-
@@ -242,6 +247,14 @@ rules:
     text: >-
       Abbildungen des Results-Kapitels als PDF (build/figures/pdf): nationale Rangfolge, Treiber, Sprachgruppen, Karte Rang 1,
       Wetterjahre, Kosten- gegen Preisänderung; gleiche Farbe pro Szenario in allen Abbildungen.
+  report_build_figures:
+    group: out
+    text: >-
+      Die Build-Abbildungen fig2, fig3, fig4, fig7, fig9 und fig11 für den Results-Teil, mit ihren eigenen Funktionen
+      gezeichnet, nur ohne Titel und 16 cm breit, dazu die Fairness-Abbildung im Stil von fig2; PDF und PNG-Vorschau.
+  report_language_figure:
+    group: out
+    text: Die Sprachkarte fig12 für den Results-Teil, ohne Titel und 16 cm breit; PDF und PNG-Vorschau.
   report_text:
     group: out
     text: >-
