@@ -13,8 +13,9 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
-from config import LANGUAGE_GROUPS, LANGUAGE_REGION_WEIGHTS, SCENARIO_DISPLAY_NAMES
+from config import CANTON_LANGUAGE, LANGUAGE_GROUPS, LANGUAGE_REGION_WEIGHTS, SCENARIO_DISPLAY_NAMES
 from intervals import credible_interval
+import make_graphics
 from make_graphics import CONTRIBUTION_GROUPS
 from regional import load_regional_model, population_weights, region_coefficients, regional_utilities
 from report import (Numbers, adjacent_pairs, coefficient_summary, contribution_differences, pairwise_choice,
@@ -180,18 +181,29 @@ N.add("logit.ref.du", logit.set_index("scenario_id").loc[REF, "du_mean"], "utili
 N.add("logit.ref.p", logit.set_index("scenario_id").loc[REF, "p_mean"], "probability", S1,
       f"share choosing {name(REF)} over {name(base_logit)}", src_logit)
 
-# Choice shares if citizens chose among all scenarios at once (multinomial logit, figure choice_shares; not in the
-# text): per draw and region P(i) = exp(U_i) / sum_j exp(U_j) without respondent intercept, population-weighted over the
-# regions, then mean and HDI over the draws; (a) all scenarios, (b) without report.choice_shares_excluded
+# Choice shares if citizens chose among all scenarios at once (multinomial logit, figures national ranking and
+# language groups (a)): per draw and region P(i) = exp(U_i) / sum_j exp(U_j) without respondent intercept,
+# population-weighted over the regions of the group (Switzerland, DE-CH, FR-CH as the utilities of regional_utilities),
+# then mean and HDI over the draws
 share_rows = []
-for variant, dropped in (("all", []), ("reduced", R["choice_shares_excluded"])):
-    ids = [s for s in u_main.index if s not in dropped]
-    per_draw = sum(weights[r] * np.exp(region_samples_main[r][ids].sub(region_samples_main[r][ids].max(axis=1), axis=0))
-                   .pipe(lambda e: e.div(e.sum(axis=1), axis=0)) for r in weights.index)
+ids = list(u_main.index)
+region_shares = {r: np.exp(region_samples_main[r][ids].sub(region_samples_main[r][ids].max(axis=1), axis=0))
+                 .pipe(lambda e: e.div(e.sum(axis=1), axis=0)) for r in weights.index}
+share_groups = {"national": list(weights.index),
+                **{g: [r for r in weights.index if CANTON_LANGUAGE.get(r) == g] for g in LANGUAGE_GROUPS}}
+src_cs = f"build/data/report/choice_shares.csv ({SCRIPT}, draws of {inp.choice_model})"
+for group, members in share_groups.items():
+    w = weights[members] / weights[members].sum()
+    per_draw = sum(w[r] * region_shares[r] for r in members)
     for s in ids:
         lo_, hi_ = credible_interval(per_draw[s], CI, CI_TYPE)
-        share_rows.append({"variant": variant, "scenario_id": s, "n_scenarios": len(ids),
+        share_rows.append({"group": group, "scenario_id": s, "n_scenarios": len(ids),
                            "share_mean": float(per_draw[s].mean()), "share_low": lo_, "share_high": hi_})
+        k = f"cs.{GROUP_TAGS[group].lower()}.{slug(s)}"
+        N.add(k, per_draw[s].mean(), "percent", S1, f"choice share of {name(s)} among all scenarios, {group}", src_cs)
+        N.add(f"{k}.low", lo_, "percent", S1, f"lower end of the HDI of the choice share of {name(s)}, {group}", src_cs)
+        N.add(f"{k}.high", hi_, "percent", S1, f"upper end of the HDI of the choice share of {name(s)}, {group}", src_cs)
+N.add("cs.equal", 1 / len(ids), "percent", S1, "equal choice share 1/n of all scenarios", src_cs)
 pd.DataFrame(share_rows).to_csv(OUT_DATA / "choice_shares.csv", index=False)
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -202,6 +214,19 @@ groups_cols = [label for label, _ in CONTRIBUTION_GROUPS]
 nat_contrib = contrib[contrib["group"] == "national"]
 drivers = contribution_differences(nat_contrib, REF, R["driver_scenarios"], groups_cols)
 drivers.to_csv(OUT_DATA / "drivers.csv", index=False)
+# stacked driver figures: contributions of report.stacked_drivers.groups to U(scenario) - U(reference) of all other
+# scenarios, Switzerland, DE-CH and FR-CH (posterior-mean coefficients, as fig3)
+stack_groups = [(g["label"], g["terms"]) for g in R["stacked_drivers"]["groups"]]
+stack_labels = [label for label, _ in stack_groups]
+stacked = make_graphics.regional_contributions(
+    pd.read_csv(inp.weather_attributes[p.weather_years.index(YEAR)]), weights, inp.choice_model, p.mobile_share,
+    coefficients_of_region, stack_groups)
+stack_rows = []
+for group, c in stacked.items():
+    d = c.sub(c.loc[REF], axis=1).drop(index=REF)
+    stack_rows.append(d.assign(total=d.sum(axis=1), group=group).rename_axis("scenario_id").reset_index())
+pd.concat(stack_rows, ignore_index=True)[["group", "scenario_id", *stack_labels, "total"]].to_csv(
+    OUT_DATA / "drivers_stacked.csv", index=False)
 N.add("drv.n", len(drivers), "count", S2, f"scenarios compared with {name(REF)} in the driver figure",
       "config report.driver_scenarios")
 src_c = f"{inp.contributions} (rule make_plots_regional)"
@@ -888,4 +913,72 @@ write_table(snakemake.output.table_fairness, [
       else f"{len(r['worst_rank_regions'].split(', '))} regions",
       num(f"fair.{slug(s)}.min_p"), tex_text(r["min_p_region"]), num(f"fair.{slug(s)}.q_p")]
      for s, r in summary.set_index("scenario_id").iterrows()])
+# ---------------------------------------------------------------------------------------------------------------------
+# Appendix: per weather year (a) attributes and national ranking, (b) imports by carrier; all scenarios of the year in
+# the order of report.appendix_order (Table tab:scenarios). Caption below the table.
+# ---------------------------------------------------------------------------------------------------------------------
+def cell(value, decimals: int, signed: bool = False) -> str:
+    """Number for the appendix tables: thousands separator ', sign for signed values, negative numbers in math mode."""
+    if value is None or pd.isna(value):
+        return "--"
+    text = f"{value:+,.{decimals}f}" if signed else f"{value:,.{decimals}f}"
+    text = text.replace(",", "'")
+    if re.fullmatch(r"[+-]0\.?0*", text):
+        text = text[1:]                                        # no sign on zero
+    return f"${text}$" if text.startswith(("-", "+")) else text
+
+
+def table_env(lines: list, caption: str, label: str) -> str:
+    return "\n".join(["\\begin{table}[htbp]", "  \\centering", "  \\footnotesize",
+                      f"  \\setlength{{\\tabcolsep}}{{{R['appendix_tabcolsep_pt']}pt}}", *("  " + l for l in lines),
+                      f"  \\caption{{{caption}}}", f"  \\label{{{label}}}", "\\end{table}", ""])
+
+
+scenario_years = pd.read_csv(inp.scenario_years)
+appendix = []
+for year, summary_path in zip(p.weather_years, inp.scenario_summary):
+    sy = pd.read_csv(summary_path).set_index("scenario_id")
+    dy = scenario_years[scenario_years["weather_year"] == year].set_index("scenario_id")
+    ry = wy[(wy["weather_year"] == year) & (wy["scenario_set"] == "all") & (wy["group"] == "national")].set_index(
+        "scenario_id")
+    order = [s for s in R["appendix_order"] if s in sy.index]
+    cost = dy["system_cost_meur"] / dy.loc[base, "system_cost_meur"] - 1
+    pct = lambda v: 100 * v                                    # noqa: E731
+    rows_a, rows_b = [], []
+    for s in order:
+        rows_a.append([tex_text(name(s)), cell(dy.loc[s, "final_energy_twh"], 2), cell(pct(cost[s]), 1, True),
+                       cell(pct(sy.loc[s, "price_change"]), 1, True), cell(pct(sy.loc[s, "relative_land"]), 2),
+                       cell(pct(sy.loc[s, "source_wind"]), 1), cell(pct(sy.loc[s, "source_gas"]), 1),
+                       cell(pct(sy.loc[s, "source_biomass"]), 1), cell(pct(sy.loc[s, "ownership_commercial"]), 1),
+                       cell(pct(sy.loc[s, "ownership_community"]), 1), cell(ry.loc[s, "utility"], 3),
+                       str(int(ry.loc[s, "rank"]))])
+        share = cell(pct(dy.loc[s, "share_clipped"]), 1)
+        if abs(dy.loc[s, "share_clipped"] - dy.loc[s, "share_unclipped"]) > 1e-12:
+            share += f" ({cell(pct(dy.loc[s, 'share_unclipped']), 1)})"
+        rows_b.append([tex_text(name(s)), *(cell(dy.loc[s, c], 2) for c in ("net_electricity_twh", "natgas_twh",
+                       "hydrogen_twh", "synmethane_twh", "syndiesel_twh", "sum_twh", "final_energy_twh")), share])
+    head_a = ["Scenario & Final & Cost & Price & Land & Wind & Gas & Bio- & Owner & Owner & Utility & Rank \\\\",
+              " & energy & change & change & & & & mass & comm. & commun. & & \\\\",
+              " & [TWh] & [\\%] & [\\%] & [\\%] & [\\%] & [\\%] & [\\%] & [\\%] & [\\%] & [--] & [--] \\\\"]
+    head_b = ["Scenario & Electricity & Natural & Hydrogen & Synthetic & Synthetic & Total & Final & Import \\\\",
+              " & (net) & gas & & methane & diesel & & energy & share \\\\",
+              " & [TWh] & [TWh] & [TWh] & [TWh] & [TWh] & [TWh] & [TWh] & [\\%] \\\\"]
+    for head, rows, align in ((head_a, rows_a, "lrrrrrrrrrrr"), (head_b, rows_b, "lrrrrrrrr")):
+        lines = [f"\\begin{{tabular}}{{@{{}}{align}@{{}}}}", "\\toprule", *head, "\\midrule",
+                 *(" & ".join(r) + " \\\\" for r in rows), "\\bottomrule", "\\end{tabular}"]
+        if head is head_a:
+            appendix.append(table_env(lines, (
+                f"Scenario attributes and national ranking, weather year {year}. Cost change: total system cost of "
+                f"the Swiss locations relative to {name(base)} in the same weather year, computed from the result files. "
+                f"Price change: relative to today's energy price, as in the main analysis. Shares of land, sources "
+                f"and ownership are national, aggregated over all regions. Utility: posterior mean for Switzerland. "
+                f"Rank among the {len(order)} scenarios of {year}."), f"tab:app_scenarios_{year}"))
+        else:
+            appendix.append(table_env(lines, (
+                f"Annual net imports by carrier, weather year {year}. Import share: total imports over final energy, "
+                f"limited to the range 0 to 100\\,\\% in the choice model. Values before this limit are given in "
+                f"brackets where they differ. Negative values are net exports."), f"tab:app_scenarios_{year}_imports"))
+Path(snakemake.output.table_appendix).write_text(
+    "% Appendix tables, generated by scripts/report_numbers.py (rule report_numbers). Needs booktabs.\n\n"
+    + "\n".join(appendix))
 print(f"{len(table)} numbers, {len(changed)} sensitivities with another rank 1")

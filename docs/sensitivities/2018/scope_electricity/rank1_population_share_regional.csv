@@ -7,6 +7,5 @@ policy_mix,0.0
 policy_remix,0.004681346176219301
 policy_roof_pv,0.019833987936620244
 policy_sccgt_daccs,0.0
-policy_sccgt_no_h2,0.0
-policy_sccgt_plus_h2,0.5075540029757942
+policy_sccgt_no_h2,0.5075540029757942
 policy_wind_x2,0.0

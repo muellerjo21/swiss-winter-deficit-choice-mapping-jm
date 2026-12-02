@@ -523,6 +523,11 @@ sources:
     statpop_pxweb: "https://www.pxweb.bfs.admin.ch/api/v1/de/{table}/{table}.px"
     eur_chf_rates: "https://api.frankfurter.dev/v1/{year}-01-01..{year}-12-31"
 
+# Scenarios left out of the whole analysis (main run, sensitivities, regions, fairness, weather years, report);
+# their entries in scenarios and their result files stay. S/CCGT (Ren. Methane) + H2 has the same attributes as
+# S/CCGT (Ren. Methane) in all three weather years.
+excluded_scenarios: [policy_sccgt_plus_h2]
+
 # Scenario ID (wildcard) -> .nc file name in data.scenario_dir. Explicit mapping instead of a glob,
 # because the file names contain commas.
 scenarios:
@@ -665,9 +670,35 @@ report:
     wind_scenario: policy_wind_x2
     # Language figure, panel (b): attributes shown in a small panel of their own (scale far from the others)
     language_separate_attributes: [land]
-    # Choice shares among all scenarios at once (figure choice_shares_all): variant (b) without these scenarios
-    # (S/CCGT (Ren. Methane) + H2 is practically identical to S/CCGT (Ren. Methane) and would split its share)
-    choice_shares_excluded: [policy_sccgt_plus_h2]
+    # Background stripe of every second row (language_groups_striped, language_shares slide), very light grey
+    stripe_color: "#F2F2F2"
+    # x label of that panel (land: coefficient per unit of the land share 0-1, i.e. survey coefficient / 0.08)
+    language_separate_label: "Coefficient [utility per unit land share (0–1)]"
+    # Appendix tables (one per weather year, build/data/report/tables/appendix_scenarios.tex): scenario order as Table
+    # tab:scenarios of the Methods chapter; scenarios without a run in a weather year are left out
+    appendix_order: [baseline_no_self_sufficiency_result_4H, baseline, policy_alpine_pv, policy_wind_x2, policy_roof_pv,
+                     policy_chp, policy_h2_imports_only, policy_sccgt_daccs, policy_sccgt_no_h2, policy_sccgt_plus_h2,
+                     policy_mix, policy_remix]
+    # column gap of the appendix tables (pt, LaTeX default 6), so that they fit the 16 cm text width
+    appendix_tabcolsep_pt: 3.5
+    # Stacked driver figures (drivers_stacked, drivers_stacked_lang): contribution groups of the utility difference to
+    # reference_scenario, label -> model terms; colour: index into src/plot_style.ATTRIBUTE_COLORS (the colours of
+    # drivers_2016_build) or a colour of its own (Biomass: CVD dE >= 8 to all, >= 14 to its neighbours, OKLab x 100)
+    stacked_drivers:
+        groups:
+            - {label: Price, terms: [cost], color: 0}
+            - {label: Import, terms: [import], color: 1}
+            - {label: Land, terms: [land], color: 2}
+            - {label: Wind, terms: [source_wind], color: 3}
+            - {label: Gas, terms: [source_gas], color: 4}
+            - {label: Biomass, terms: [source_biomass], color: "#5b8fd6"}
+            - {label: Ownership, terms: [ownership_commercial, ownership_community], color: 5}
+            - {label: Other, terms: [source_coal, source_nuclear, transmission], color: 6}
+    # Map of support for reference_scenario (alpine_pv_support_map): share choosing it over the best other scenario of
+    # the region (as fairness), diverging colours below / above 50 % as indices into src/plot_style.SERIES (orange and
+    # blue as the choice-probability scale of fig9/fig10), white at 50 %; scale symmetric around 50 % up to the largest
+    # deviation of the regions
+    support_map_colors: [1, 0]
     # Base scenario of the utility figure (utility difference and choice probability against this scenario)
     logit_base_scenario: baseline_no_self_sufficiency_result_4H
     # Region whose utility is decomposed in the text
@@ -770,7 +801,7 @@ report:
         fig7_rank1_by_region_regional: {target: regions_rank1_map_2016_build, font_scale: 0.8}
         fig9_pairwise_choice_probability_regional: {target: pairwise_national_2016, font_scale: 0.65,
                                                     height_factor: 1.4, tight: true, show_interval: false,
-                                                    cell_unit: ""}
+                                                    cell_unit: "", full: true}
         fig11_rank_by_weather_year_regional: {target: weather_years_ranks_build, font_scale: 0.6, height_factor: 1.3}
         fig12_language_map: {target: language_regions_map_build, font_scale: 0.65, height_factor: 1.2}
         fairness_regions_regional: {target: fairness_regions_2016_build, font_scale: 0.9}
@@ -779,6 +810,17 @@ report:
     min_font_pt: 7
     preview_dir: build/figures/preview
     preview_dpi: 150
+    # Slide versions of report figures (suffix _slide, same style; text figures unchanged): PDF in output.figures, PNG
+    # with dpi in png_dir. pairwise: export of fig9 as build_figures, with the colour bar right of the matrix
+    # (colorbar: right) and a wide figure (figsize in inches before scaling to figure_width_in, 16:10; cell_aspect auto:
+    # cells wider than high so that the matrix fills it).
+    slides:
+        png_dir: build/figures/png
+        dpi: 300
+        # width / height of the wide slide figures (language_shares)
+        aspect: 1.6
+        pairwise: {target: pairwise_national_2016_slide, font_scale: 0.65, tight: true, show_interval: false,
+                   cell_unit: "", full: true, colorbar: right, figsize: [16, 10], cell_aspect: auto}
     # Figures: width (inches, = \linewidth of the thesis: 16 cm) and font size (pt) of all report figures
     figure_width_in: 6.3
     figure_font_size: 9

@@ -5,6 +5,7 @@ brackets, the same colour per scenario everywhere (report.scenario_colors; other
 files of the pipeline and build/data/report (rule report_numbers). Runs in envs/maps.yaml."""
 import sys
 import tarfile
+import textwrap
 import tempfile
 from pathlib import Path
 
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
 from config import LANGUAGE_GROUPS, SCENARIO_DISPLAY_NAMES
 from maps import load_region_geometries
 from language_map import language_colors
-from plot_style import GRID, NEUTRAL, SERIES, TEXT_PRIMARY, TEXT_SECONDARY
+from plot_style import ATTRIBUTE_COLORS, GRID, NEUTRAL, SERIES, TEXT_PRIMARY, TEXT_SECONDARY
 
 p = snakemake.params
 R = p.report
@@ -69,6 +70,15 @@ def save(fig, key: str) -> None:
     preview = Path(R["preview_dir"]) / f"{p.names[key]}.png"
     preview.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(preview, dpi=R["preview_dpi"])
+    plt.close(fig)
+
+
+def save_slide(fig, key: str) -> None:
+    """Slide version (report.slides): vector PDF next to the text figures, PNG with report.slides.dpi."""
+    fig.savefig(f"{R['output']['figures']}/{p.slide_names[key]}.pdf", metadata={"CreationDate": None, "ModDate": None})
+    png = Path(R["slides"]["png_dir"]) / f"{p.slide_names[key]}.png"
+    png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(png, dpi=R["slides"]["dpi"])
     plt.close(fig)
 
 
@@ -171,6 +181,46 @@ ax.set_xlabel(f"Utility, posterior mean and {CI} [{DASH}]")
 ax.tick_params(axis="y", length=0)
 ax.spines["left"].set_visible(False)
 xgrid(ax)
+save(fig, "national_utility")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# National ranking as choice shares among all scenarios at once (multinomial logit per draw and region, population-
+# weighted): mean and HDI, sorted by share, dashed line at the equal share 1/n; tie groups of the utility ranking as
+# alternating bands (rows of a group: from its first to its last scenario in the share order)
+# ---------------------------------------------------------------------------------------------------------------------
+cs_ = pd.read_csv(DATA["choice_shares"])
+SHARE_LABEL = f"Choice share among all scenarios, mean and {CI} [%]"
+
+
+def shares_of(group: str) -> pd.DataFrame:
+    return cs_[cs_["group"] == group].set_index("scenario_id")
+
+
+def equal_share_line(ax) -> None:
+    ax.axvline(100 / cs_["n_scenarios"].iloc[0], color=TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (4, 3)), zorder=1)
+
+
+csn = shares_of("national").sort_values("share_mean", ascending=False)
+share_order = list(csn.index)
+fig, ax = plt.subplots(figsize=(W, 3.4), layout="constrained")
+for g, members in t_main.groupby("tie_group"):
+    rows = [share_order.index(s) for s in members.index]
+    if g % 2 == 0:
+        ax.axhspan(min(rows) - 0.5, max(rows) + 0.5, color=GRID, alpha=0.6, linewidth=0, zorder=0)
+    ax.text(1.01, (min(rows) + max(rows)) / 2, f"Group {g}", transform=ax.get_yaxis_transform(), ha="left",
+            va="center", fontsize=R["figure_font_size"] - 1.5, color=TEXT_SECONDARY)
+for i, (s, r) in enumerate(csn.iterrows()):
+    ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i, i], color=TEXT_SECONDARY, linewidth=2,
+            solid_capstyle="round", zorder=2)
+    ax.plot(100 * r["share_mean"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
+            markeredgewidth=0.8, zorder=3)
+equal_share_line(ax)
+ax.set_yticks(np.arange(len(csn)), [f"{int(rk.loc[s, 'rank_national'])}  {name(s)}" for s in share_order])
+ax.invert_yaxis()
+ax.set_xlabel(SHARE_LABEL)
+ax.tick_params(axis="y", length=0)
+ax.spines["left"].set_visible(False)
+xgrid(ax)
 save(fig, "national")
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -207,59 +257,102 @@ de, fr = LANGUAGE_GROUPS
 group_color = {g: language_colors(p.languages)[lang] for g, lang in p.languages["group_language"].items()}
 offset = {de: -0.17, fr: 0.17}
 sep = R["language_separate_attributes"]       # attributes with their own small panel (own x axis), e.g. land use
-fig = plt.figure(figsize=(W, 7.4), layout="constrained")
-panels = fig.subplot_mosaic([["a", "a"], ["b", "sep"]], gridspec_kw={
-    "height_ratios": [len(nat), len(coef["attribute"].unique()) - len(sep)], "width_ratios": [4, 1]})
-ax_a, ax_b, ax_s = panels["a"], panels["b"], panels["sep"]
-for i, s in enumerate(nat.index):
-    for g in LANGUAGE_GROUPS:
-        tag = g.replace("-", "_")
-        lo = [c for c in rk.columns if c.startswith(f"utility_{tag}_") and c.endswith("_low")][0]
-        hi = lo.replace("_low", "_high")
-        ax_a.plot([rk.loc[s, lo], rk.loc[s, hi]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
-        ax_a.plot(rk.loc[s, f"utility_{tag}"], i + offset[g], "o", color=group_color[g], markersize=4.5,
-                  markeredgecolor="white", markeredgewidth=0.6, zorder=3)
-ax_a.set_yticks(np.arange(len(nat)), [name(s) for s in nat.index])
-ax_a.invert_yaxis()
-ax_a.set_xlabel(f"Utility, mean and {CI} [{DASH}]")
-ax_a.tick_params(axis="y", length=0)
-ax_a.spines["left"].set_visible(False)
-xgrid(ax_a)
-ax_a.text(-0.02, 1.01, "(a)", transform=ax_a.transAxes, ha="right", va="bottom", fontweight="bold")
 attrs = [a for a in coef.loc[coef["group"] == "difference", "attribute"] if a not in sep]
 clear = set(coef.loc[(coef["group"] == "difference") & coef["excludes_zero"], "attribute"])
-for i, a in enumerate(attrs):
-    for g in LANGUAGE_GROUPS:
-        r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
-        ax_b.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
-        ax_b.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
-                  markeredgewidth=0.6, zorder=3)
-zero_line(ax_b)
-ax_b.set_yticks(np.arange(len(attrs)), [R["attribute_names"][a] + (" *" if a in clear else "") for a in attrs])
-ax_b.invert_yaxis()
-ax_b.set_xlabel("Coefficient [utility per unit of attribute]")
-ax_b.tick_params(axis="y", length=0)
-ax_b.spines["left"].set_visible(False)
-xgrid(ax_b)
-ax_b.text(-0.02, 1.01, "(b)", transform=ax_b.transAxes, ha="right", va="bottom", fontweight="bold")
 rows_s = np.arange(len(sep)) + (len(attrs) - len(sep)) / 2      # centred, same row height as panel (b)
-for i, a in zip(rows_s, sep):
-    for g in LANGUAGE_GROUPS:
-        r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
-        ax_s.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
-        ax_s.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
-                  markeredgewidth=0.6, zorder=3)
-zero_line(ax_s)
-ax_s.set_ylim(ax_b.get_ylim())
-ax_s.set_yticks(rows_s, [R["attribute_names"][a] + (" *" if a in clear else "") for a in sep])
-ax_s.tick_params(axis="y", length=0)
-ax_s.spines["left"].set_visible(False)
-ax_s.set_xlabel("Coefficient")
-xgrid(ax_s)
-fig.legend(handles=[Line2D([], [], marker="o", color=group_color[g], markeredgecolor="white", markersize=5, label=g)
-                    for g in LANGUAGE_GROUPS], loc="outside upper center", ncol=2, handletextpad=0.3,
-           columnspacing=1.5)
-save(fig, "languages")
+
+
+def stripes(ax, rows) -> None:
+    """Background stripe over the full row of every second scenario/attribute (report.stripe_color, from the first),
+    so that the DE-CH and FR-CH marks of one row read together; y limits exactly at the outer rows."""
+    for k, row in enumerate(rows):
+        if k % 2 == 0:
+            ax.axhspan(row - 0.5, row + 0.5, color=R["stripe_color"], linewidth=0, zorder=0)
+
+
+def shares_panel(ax, striped: bool) -> None:
+    """Choice shares among all scenarios per language group, order of the national shares."""
+    if striped:
+        stripes(ax, range(len(share_order)))
+    for i, s in enumerate(share_order):
+        for g in LANGUAGE_GROUPS:
+            r = shares_of(g).loc[s]
+            ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i + offset[g]] * 2, color=group_color[g],
+                    linewidth=1.2, zorder=2)
+            ax.plot(100 * r["share_mean"], i + offset[g], "o", color=group_color[g], markersize=4.5,
+                    markeredgecolor="white", markeredgewidth=0.6, zorder=3)
+    equal_share_line(ax)
+    ax.set_yticks(np.arange(len(share_order)), [name(s) for s in share_order])
+    if striped:
+        ax.set_ylim(len(share_order) - 0.5, -0.5)
+    else:
+        ax.invert_yaxis()
+    ax.set_xlabel(SHARE_LABEL)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    xgrid(ax)
+
+
+def group_legend(fig) -> None:
+    fig.legend(handles=[Line2D([], [], marker="o", color=group_color[g], markeredgecolor="white", markersize=5,
+                               label=g) for g in LANGUAGE_GROUPS], loc="outside upper center", ncol=2,
+               handletextpad=0.3, columnspacing=1.5)
+
+
+def language_figure(striped: bool):
+    """(a) choice shares, (b) coefficients with the land panel; striped: background stripes in both panels."""
+    fig = plt.figure(figsize=(W, 7.4), layout="constrained")
+    panels = fig.subplot_mosaic([["a", "a"], ["b", "sep"]], gridspec_kw={
+        "height_ratios": [len(nat), len(coef["attribute"].unique()) - len(sep)], "width_ratios": [4, 1]})
+    ax_a, ax_b, ax_s = panels["a"], panels["b"], panels["sep"]
+    shares_panel(ax_a, striped)
+    ax_a.text(-0.02, 1.01, "(a)", transform=ax_a.transAxes, ha="right", va="bottom", fontweight="bold")
+    if striped:
+        stripes(ax_b, range(len(attrs)))
+        stripes(ax_s, rows_s)
+    for i, a in enumerate(attrs):
+        for g in LANGUAGE_GROUPS:
+            r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
+            ax_b.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
+            ax_b.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
+                      markeredgewidth=0.6, zorder=3)
+    zero_line(ax_b)
+    ax_b.set_yticks(np.arange(len(attrs)), [R["attribute_names"][a] + (" *" if a in clear else "") for a in attrs])
+    if striped:
+        ax_b.set_ylim(len(attrs) - 0.5, -0.5)
+    else:
+        ax_b.invert_yaxis()
+    ax_b.set_xlabel("Coefficient [utility per unit of attribute]")
+    ax_b.tick_params(axis="y", length=0)
+    ax_b.spines["left"].set_visible(False)
+    xgrid(ax_b)
+    ax_b.text(-0.02, 1.01, "(b)", transform=ax_b.transAxes, ha="right", va="bottom", fontweight="bold")
+    for i, a in zip(rows_s, sep):
+        for g in LANGUAGE_GROUPS:
+            r = coef[(coef["attribute"] == a) & (coef["group"] == g)].iloc[0]
+            ax_s.plot([r["low"], r["high"]], [i + offset[g]] * 2, color=group_color[g], linewidth=1.2, zorder=2)
+            ax_s.plot(r["mean"], i + offset[g], "o", color=group_color[g], markersize=4.5, markeredgecolor="white",
+                      markeredgewidth=0.6, zorder=3)
+    zero_line(ax_s)
+    ax_s.set_ylim(ax_b.get_ylim())
+    ax_s.set_yticks(rows_s, [R["attribute_names"][a] + (" *" if a in clear else "") for a in sep])
+    ax_s.tick_params(axis="y", length=0)
+    ax_s.spines["left"].set_visible(False)
+    # narrow panel: label on three lines, so that it is not cut at the right edge
+    ax_s.set_xlabel("\n".join(textwrap.wrap(R["language_separate_label"], 16)))
+    xgrid(ax_s)
+    group_legend(fig)
+    return fig
+
+
+save(language_figure(striped=False), "languages")
+save(language_figure(striped=True), "languages_striped")
+
+# Slide: panel (a) alone, striped, wide (report.slides.aspect)
+fig, ax = plt.subplots(figsize=(W, W / R["slides"]["aspect"]), layout="constrained")
+shares_panel(ax, striped=True)
+group_legend(fig)
+save_slide(fig, "language_shares")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Map: scenario on rank 1 per region; hatched where its P(rank 1) is below the tie threshold
@@ -528,27 +621,126 @@ save(fig, "language_map")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Choice shares among all scenarios at once (multinomial logit): (a) all scenarios, (b) without
-# report.choice_shares_excluded; mean and HDI over the draws, sorted by share, dashed line at the equal share 1/n.
-# Style of the national ranking (all scenarios alike).
+# Stacked drivers: per scenario (all but the reference, national rank order) one horizontal bar of the contributions of
+# report.stacked_drivers.groups to U(scenario) - U(reference), negative to the left and positive to the right of zero,
+# diamond = total difference; colours of drivers_2016_build (ATTRIBUTE_COLORS). (a) Switzerland, then one panel per
+# language group in the version _lang
 # ---------------------------------------------------------------------------------------------------------------------
-cs_ = pd.read_csv(DATA["choice_shares"])
-variants = list(cs_["variant"].drop_duplicates())
-fig, axes = plt.subplots(len(variants), 1, figsize=(W, 6.4), layout="constrained", sharex=True,
-                         gridspec_kw={"height_ratios": [cs_["variant"].eq(v).sum() for v in variants]})
-for ax, v, letter in zip(axes, variants, "abcdefg"):
-    d = cs_[cs_["variant"] == v].sort_values("share_mean", ascending=False).reset_index(drop=True)
-    for i, r in d.iterrows():
-        ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i, i], color=TEXT_SECONDARY, linewidth=2,
-                solid_capstyle="round", zorder=2)
-        ax.plot(100 * r["share_mean"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
-                markeredgewidth=0.8, zorder=3)
-    ax.axvline(100 / d["n_scenarios"].iloc[0], color=TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (4, 3)), zorder=1)
-    ax.set_yticks(np.arange(len(d)), [name(s) for s in d["scenario_id"]])
-    ax.invert_yaxis()
+ds = pd.read_csv(DATA["drivers_stacked"])
+stack_groups = R["stacked_drivers"]["groups"]
+stack_color = {g["label"]: ATTRIBUTE_COLORS[g["color"]] if isinstance(g["color"], int) else g["color"]
+               for g in stack_groups}
+stack_order = [s for s in nat.index if s != REF]
+
+
+def stacked_panel(ax, group: str) -> None:
+    d = ds[ds["group"] == group].set_index("scenario_id").loc[stack_order]
+    y = np.arange(len(d))
+    pos, neg = np.zeros(len(d)), np.zeros(len(d))
+    for label, c in stack_color.items():
+        v = d[label].to_numpy()
+        ax.barh(y, v, left=np.where(v >= 0, pos, neg), height=0.7, color=c, edgecolor="white", linewidth=0.5,
+                label=label, zorder=2)
+        pos, neg = pos + np.clip(v, 0, None), neg + np.clip(v, None, 0)
+    ax.plot(d["total"], y, "D", color=TEXT_PRIMARY, markersize=4.5, markeredgecolor="white", markeredgewidth=0.6,
+            label="Total difference", zorder=4)
+    zero_line(ax)
+    xgrid(ax)
+    ax.set_yticks(y, [name(s) for s in d.index])
+    ax.set_ylim(len(d) - 0.5, -0.5)
     ax.tick_params(axis="y", length=0)
     ax.spines["left"].set_visible(False)
-    xgrid(ax)
+
+
+def stack_legend(ax) -> tuple:
+    """Legend entries in the order of the groups, the total difference last."""
+    handles, labels = ax.get_legend_handles_labels()
+    order = [labels.index(label) for label in [*stack_color, "Total difference"]]
+    return [handles[i] for i in order], [labels[i] for i in order]
+
+
+DRIVER_LABEL = f"Contribution to the utility difference to {name(REF)} [{DASH}]"
+fig, ax = plt.subplots(figsize=(W, 3.6), layout="constrained")
+stacked_panel(ax, "national")
+ax.set_xlabel(DRIVER_LABEL)
+fig.legend(*stack_legend(ax), loc="outside upper center", ncol=5, handlelength=1.2, columnspacing=1.2)
+save(fig, "drivers_stacked")
+
+panels_ = ["national", *(g.replace("-", "_") for g in LANGUAGE_GROUPS)]
+fig, axes = plt.subplots(len(panels_), 1, figsize=(W, 8.2), sharex=True, layout="constrained")
+for ax, group, letter in zip(axes, panels_, "abc"):
+    stacked_panel(ax, group)
     ax.text(-0.02, 1.01, f"({letter})", transform=ax.transAxes, ha="right", va="bottom", fontweight="bold")
-axes[-1].set_xlabel(f"Choice share among all scenarios, mean and {CI} [%]")
-save(fig, "choice_shares")
+axes[-1].set_xlabel(DRIVER_LABEL)
+fig.legend(*stack_legend(axes[0]), loc="outside upper center", ncol=5, handlelength=1.2, columnspacing=1.2)
+save(fig, "drivers_stacked_lang")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Map of support for the reference scenario: per region the share choosing it over the best other scenario of the
+# region (fairness.csv, p_vs_best); diverging scale white at 50 %, symmetric up to the largest deviation
+# ---------------------------------------------------------------------------------------------------------------------
+sup = fa[fa["scenario_id"] == REF].set_index("region")["p_vs_best"]
+sg_ = geo[["region", "geometry"]].assign(share=lambda g: 100 * g["region"].map(sup))
+if sg_["share"].isna().any():
+    raise ValueError(f"regions without support value: {sorted(sg_.loc[sg_['share'].isna(), 'region'])}")
+dev = float(np.abs(sg_["share"] - 50).max())
+below, above = (SERIES[i] for i in R["support_map_colors"])
+cmap = matplotlib.colors.LinearSegmentedColormap.from_list("support", [below, "white", above])
+norm = plt.Normalize(50 - dev, 50 + dev)
+
+
+def support_map(values: bool):
+    """values: the share (%, one decimal) below every region code (slide version)."""
+    fig, ax = plt.subplots(figsize=(W, 4.1), layout="constrained")
+    sg_.plot(ax=ax, color=[cmap(norm(v)) for v in sg_["share"]], edgecolor=NEUTRAL, linewidth=0.5)
+    style = dict(ha="center", va="center", fontsize=R["figure_font_size"] - 2, color=TEXT_PRIMARY,
+                 path_effects=[patheffects.withStroke(linewidth=2, foreground="white")])
+    for _, r in sg_.iterrows():
+        pt = r.geometry.representative_point()
+        if not values:
+            ax.text(pt.x, pt.y, r["region"].replace("_", "/"), **style)
+            continue
+        ax.annotate(r["region"].replace("_", "/"), (pt.x, pt.y), xytext=(0, 3.5), textcoords="offset points", **style)
+        ax.annotate(f"{r['share']:.1f}", (pt.x, pt.y), xytext=(0, -3.5), textcoords="offset points", **style)
+    ax.set_axis_off()
+    ax.set_aspect("equal")
+    bar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, orientation="horizontal", fraction=0.05,
+                       pad=0.02, aspect=40, shrink=0.7)
+    bar.outline.set_visible(False)
+    bar.set_label(f"Share choosing {name(REF)} over the best other scenario of the region [%]")
+    return fig
+
+
+save(support_map(values=False), "support_map")
+save_slide(support_map(values=True), "support_map")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Slide: stacked contributions of all scenarios incl. the reference, Switzerland, centred as drivers_2016_build: each
+# segment = contribution of the group minus its mean over all scenarios, diamond = utility minus the mean utility.
+# From drivers_stacked.csv (differences to the reference, which has 0): d - mean(d) = c - mean(c).
+# ---------------------------------------------------------------------------------------------------------------------
+d_all = ds[ds["group"] == "national"].set_index("scenario_id")[[*stack_color, "total"]]
+d_all.loc[REF] = 0.0
+d_all = (d_all - d_all.mean()).loc[list(nat.index)]
+fig, ax = plt.subplots(figsize=(W, 3.9), layout="constrained")
+y = np.arange(len(d_all))
+pos, neg = np.zeros(len(d_all)), np.zeros(len(d_all))
+for label, c in stack_color.items():
+    v = d_all[label].to_numpy()
+    ax.barh(y, v, left=np.where(v >= 0, pos, neg), height=0.7, color=c, edgecolor="white", linewidth=0.5, label=label,
+            zorder=2)
+    pos, neg = pos + np.clip(v, 0, None), neg + np.clip(v, None, 0)
+ax.plot(d_all["total"], y, "D", color=TEXT_PRIMARY, markersize=4.5, markeredgecolor="white", markeredgewidth=0.6,
+        label="Utility minus mean", zorder=4)
+zero_line(ax)
+xgrid(ax)
+ax.set_yticks(y, [name(s) for s in d_all.index])
+ax.set_ylim(len(d_all) - 0.5, -0.5)
+ax.tick_params(axis="y", length=0)
+ax.spines["left"].set_visible(False)
+ax.set_xlabel(f"Contribution minus its mean over all scenarios [{DASH}]")
+handles, labels = ax.get_legend_handles_labels()
+order = [labels.index(label) for label in [*stack_color, "Utility minus mean"]]
+fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="outside upper center", ncol=5,
+           handlelength=1.2, columnspacing=1.2)
+save_slide(fig, "drivers_all")

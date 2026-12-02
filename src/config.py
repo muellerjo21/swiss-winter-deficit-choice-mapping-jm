@@ -18,7 +18,9 @@ def _load_config() -> dict:
     text = os.environ.get(CONFIG_ENVIRONMENT_VARIABLE)
     if text:
         return json.loads(text)
-    return yaml.safe_load((PROJECT_ROOT / "config" / "default.yaml").read_text())
+    config = yaml.safe_load((PROJECT_ROOT / "config" / "default.yaml").read_text())
+    config["scenarios"] = {s: f for s, f in config["scenarios"].items() if s not in config["excluded_scenarios"]}
+    return config   # without excluded_scenarios, as the Snakefile passes it
 
 
 _WORKFLOW_CONFIG = _load_config()

@@ -81,6 +81,16 @@ if __name__ == "__main__":
         mg.fig_rank1_by_region(pd.read_csv(inp.regions), fs, None, {s: SERIES[i] for s, i in p.rank1_colors.items()})
         fig9 = p.targets["fig9_pairwise_choice_probability_regional"]
         mg.fig_pairwise_matrix(pd.read_csv(inp.matrix), fs, None, p.decimals,
-                               show_interval=fig9.get("show_interval", True), cell_unit=fig9.get("cell_unit", "%"))
+                               show_interval=fig9.get("show_interval", True), cell_unit=fig9.get("cell_unit", "%"),
+                               full=fig9.get("full", False))
         mg.fig_rank_by_weather_year(pd.read_csv(inp.weather), p.weather_years, p.weather_year, fs, None)
         fig_fairness(pd.read_csv(inp.fairness), rankings, fs, p.region_names, p.fairness_name)
+    # slide version of fig9 (report.slides.pairwise): own export with the PNG in report.slides.png_dir
+    slide = p.slides["pairwise"]
+    slide_name = "fig9_pairwise_choice_probability_slide"
+    with ReportExport([mg], {slide_name + fs.suffix: slide}, Path(snakemake.output.slide_pdf).parent,
+                      Path(snakemake.output.slide_png).parent, p.width_in, p.slides["dpi"], p.min_font):
+        mg.fig_pairwise_matrix(pd.read_csv(inp.matrix), fs, None, p.decimals, name=slide_name,
+                               show_interval=slide["show_interval"], cell_unit=slide["cell_unit"], full=slide["full"],
+                               colorbar=slide["colorbar"], figsize=slide["figsize"],
+                               cell_aspect=slide["cell_aspect"])

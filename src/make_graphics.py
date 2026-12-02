@@ -170,8 +170,9 @@ CONTRIBUTION_LABEL = r"$\tilde\beta$ × attribute value (per unit of the attribu
 
 
 def compute_contributions(attrs: pd.DataFrame, region: str, scale: dict,
-                          model_path: Path, mobile_share: float) -> pd.DataFrame:
-    """z_k * (beta_real_k + mobile_share * gamma_real_k) per scenario and contribution group, with raw
+                          model_path: Path, mobile_share: float, groups: list = None) -> pd.DataFrame:
+    """z_k * (beta_real_k + mobile_share * gamma_real_k) per scenario and contribution group (groups: list of
+    (label, model terms), default CONTRIBUTION_GROUPS), with raw
     attributes z and coefficients in real units (same as utility.compute_utility). With the posterior-mean
     coefficients this equals the posterior mean of the per-draw contributions (linear in beta)."""
     terms = list(ATTRIBUTE_COLUMN_TO_MODEL_TERM.values())
@@ -183,25 +184,26 @@ def compute_contributions(attrs: pd.DataFrame, region: str, scale: dict,
     rows = {}
     for _, r in attrs.iterrows():
         per_term = raw_attributes(r) * beta.loc[terms]
-        rows[r["scenario_id"]] = {label: per_term[terms].sum() for label, terms in CONTRIBUTION_GROUPS}
+        rows[r["scenario_id"]] = {label: per_term[terms].sum() for label, terms in groups or CONTRIBUTION_GROUPS}
     return pd.DataFrame(rows).T
 
 
 def group_contributions(attrs_by_language: dict, language_weights: dict, model_path: Path, mobile_share: float,
-                        national_attrs_by_language: dict = None) -> dict:
+                        national_attrs_by_language: dict = None, groups: list = None) -> dict:
     """Contributions per group (national, DE_CH, FR_CH). DE-CH/FR-CH: attributes of the language region with its
     coefficients; Switzerland: mean of the two weighted with language_weights (population shares in the regional
     analysis, sample shares in the national aggregate), so that the totals equal utility_<group>.
     national_attrs_by_language: own attributes per coefficient set for Switzerland, if regions are computed with
     coefficients other than their language region's (TI, see coefficient_mean_attributes)."""
     scale = load_attribute_scale(model_path)
-    out = {l.replace("-", "_"): compute_contributions(attrs_by_language[l], l, scale, model_path, mobile_share)
+    out = {l.replace("-", "_"): compute_contributions(attrs_by_language[l], l, scale, model_path, mobile_share, groups)
            for l in LANGUAGES}
     if national_attrs_by_language is None:
         out["national"] = sum(language_weights[l] * out[l.replace("-", "_")] for l in LANGUAGES)
     else:
         out["national"] = sum(language_weights[l] * compute_contributions(national_attrs_by_language[l], l, scale,
-                                                                          model_path, mobile_share) for l in LANGUAGES)
+                                                                          model_path, mobile_share, groups)
+                              for l in LANGUAGES)
     return out
 
 
@@ -723,6 +725,19 @@ def fig_rank1_population_share(share: pd.DataFrame, rankings: pd.DataFrame, fs: 
     save(fig, "fig8_rank1_population_share" + fs.suffix, out_dir)
 
 
+def regional_contributions(attributes: pd.DataFrame, weights: pd.Series, model_path: Path, mobile_share: float,
+                           coefficients: dict = None, groups: list = None) -> dict:
+    """Contributions per group (national, DE_CH, FR_CH) and scenario of the regional main analysis (group_contributions
+    with the population-weighted mean attributes); groups as in compute_contributions."""
+    by_language = {l: regional_mean_attributes(attributes, weights, l) for l in LANGUAGES}
+    national_by_language, national_weights = None, language_population_weights(weights)
+    if coefficients and any(coefficients[r] != CANTON_LANGUAGE.get(r) for r in weights.index):
+        means = {l: coefficient_mean_attributes(attributes, weights, coefficients, l) for l in LANGUAGES}
+        national_by_language = {l: m for l, (m, _) in means.items()}
+        national_weights = {l: total for l, (_, total) in means.items()}
+    return group_contributions(by_language, national_weights, model_path, mobile_share, national_by_language, groups)
+
+
 def make_all_regional(attributes: pd.DataFrame, weights: pd.Series, rankings: pd.DataFrame,
                       regions: pd.DataFrame, share: pd.DataFrame, curve: pd.DataFrame, switches: pd.DataFrame,
                       national_samples: dict, national_reference: float, fs: FigureSettings,
@@ -731,13 +746,7 @@ def make_all_regional(attributes: pd.DataFrame, weights: pd.Series, rankings: pd
     """Figures of the regional main analysis (suffix _regional; list in the Snakefile: FIGURES_REGIONAL).
     coefficients: region -> coefficient set (regional.region_coefficients); None = those of the language region.
     Returns the absolute contributions per group and scenario (fig3/figA1) with their totals."""
-    by_language = {l: regional_mean_attributes(attributes, weights, l) for l in LANGUAGES}
-    national_by_language, national_weights = None, language_population_weights(weights)
-    if coefficients and any(coefficients[r] != CANTON_LANGUAGE.get(r) for r in weights.index):
-        means = {l: coefficient_mean_attributes(attributes, weights, coefficients, l) for l in LANGUAGES}
-        national_by_language = {l: m for l, (m, _) in means.items()}
-        national_weights = {l: total for l, (_, total) in means.items()}
-    contributions = group_contributions(by_language, national_weights, model_path, mobile_share, national_by_language)
+    contributions = regional_contributions(attributes, weights, model_path, mobile_share, coefficients)
     note = contributions_regional_note(fs.ticino)
     first = attributes.drop_duplicates("scenario_id")[["scenario_id", "mellot_cost_change_pct"]]
     fig_rank_vs_cost(rankings, fs, out_dir)
@@ -854,17 +863,23 @@ def scenario_order_note(order: list, cost: pd.Series, by_cost: bool) -> str:
 
 def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path, decimals: int,
                         name: str = "fig9_pairwise_choice_probability", formats=("png", "pdf"),
-                        show_interval: bool = True, cell_unit: str = "%") -> None:
-    """Lower triangle incl. diagonal: P(scenario 1 (row) > scenario 2 (column)) in %, expected value large,
-    credible interval small below (show_interval); cell_unit after the values ("" when the unit is on the colour
-    bar only). Colour: orange (0 %) - beige (50 %) - blue (100 %)."""
+                        show_interval: bool = True, cell_unit: str = "%", full: bool = False,
+                        colorbar: str = "bottom", figsize: tuple = (17, 16), cell_aspect: str = "equal") -> None:
+    """Lower triangle incl. diagonal (full=True: the full matrix, diagonal grey without value): P(scenario 1 (row) >
+    scenario 2 (column)) in %, expected value large, credible interval small below (show_interval); cell_unit after
+    the values ("" when the unit is on the colour bar only). Colour: orange (0 %) - beige (50 %) - blue (100 %).
+    colorbar: "bottom" (horizontal below the matrix) or "right" (vertical next to it, e.g. a wide slide figsize);
+    cell_aspect "auto": cells fill the figure (wider than high in a wide figsize) instead of square."""
     order = matrix.sort_values("row").drop_duplicates("row")["scenario_1"].tolist()
     n = len(order)
-    lower = matrix[matrix["column"] <= matrix["row"]]
+    lower = (matrix[matrix["column"] != matrix["row"]] if full else matrix[matrix["column"] <= matrix["row"]])
     grid = np.full((n, n), np.nan)
     grid[lower["row"], lower["column"]] = lower["p_mean"]
-    fig, ax = plt.subplots(figsize=(17, 16))
-    image = ax.imshow(np.ma.masked_invalid(grid), cmap=CHOICE_CMAP, vmin=0, vmax=1, aspect="equal")
+    fig, ax = plt.subplots(figsize=tuple(figsize))
+    if full:
+        ax.imshow(np.where(np.eye(n, dtype=bool), 1.0, np.nan), cmap=matplotlib.colors.ListedColormap([GRID]),
+                  aspect=cell_aspect)
+    image = ax.imshow(np.ma.masked_invalid(grid), cmap=CHOICE_CMAP, vmin=0, vmax=1, aspect=cell_aspect)
     for _, r in lower.iterrows():
         color = text_color_on(CHOICE_CMAP(r["p_mean"]))
         ax.text(r["column"], r["row"] - (0.1 if show_interval else 0), f"{100 * r['p_mean']:.{decimals}f}{cell_unit}",
@@ -883,7 +898,10 @@ def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path,
         spine.set_visible(False)
     ax.set_ylabel("Scenario 1", color=SCENARIO_1_COLOR, fontweight="bold", fontsize=13)
     ax.set_xlabel("Scenario 2", color=SCENARIO_2_COLOR, fontweight="bold", fontsize=13)
-    bar = fig.colorbar(image, ax=ax, orientation="horizontal", fraction=0.03, pad=0.19, aspect=40, shrink=0.8)
+    if colorbar == "right":
+        bar = fig.colorbar(image, ax=ax, orientation="vertical", fraction=0.04, pad=0.03, aspect=25, shrink=0.8)
+    else:
+        bar = fig.colorbar(image, ax=ax, orientation="horizontal", fraction=0.03, pad=0.19, aspect=40, shrink=0.8)
     bar.set_label("Choice probability scenario 1", fontsize=11.5)
     bar.set_ticks([0, 0.25, 0.5, 0.75, 1])
     bar.set_ticklabels(["0%", "25%", "50%", "75%", "100%"])

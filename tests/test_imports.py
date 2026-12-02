@@ -24,13 +24,13 @@ EXPECTED_PERCENT = {
     "policy_roof_pv": (1.9, 15.3, 23.9),
     "policy_sccgt_daccs": (14.8, 47.7, 47.7),
     "policy_sccgt_no_h2": (7.5, 7.5, 7.5),
-    "policy_sccgt_plus_h2": (7.5, 7.5, 7.5),
     "policy_wind_x2": (0.6, 14.7, 21.8),
 }
 VARIANTS = {"electricity_fuels": "import: electricity + fuels (year)",
             "electricity_fuels_diesel": "import: electricity + fuels + synthetic diesel (year)"}
 
 
+# policy_sccgt_plus_h2 (7.5, 7.5, 7.5 as policy_sccgt_no_h2) is left out of the analysis (excluded_scenarios)
 @pytest.mark.parametrize("scenario", sorted(EXPECTED_PERCENT))
 def test_import_shares_as_in_table(import_shares, import_denominator, scenario):
     row = import_shares.set_index("scenario_id").loc[scenario]

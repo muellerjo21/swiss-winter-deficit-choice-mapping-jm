@@ -12,6 +12,9 @@ min_version("9.6")
 include: "rules/common.smk"
 
 config.update(numbers_from_text(dict(config)))
+# Scenarios left out of the whole analysis (excluded_scenarios): removed here, so that every rule and script sees
+# only the remaining ones
+config["scenarios"] = {s: f for s, f in config["scenarios"].items() if s not in config["excluded_scenarios"]}
 # The scripts read the configuration of this run, including --config overrides, through src/config.py
 os.environ.update({"SWISS_WINTER_DEFICIT_CONFIG": json.dumps(config)})
 
@@ -105,22 +108,32 @@ REPORT_TABLES = REPORT["output"]["tables"]
 # Figures of rule report_figures (the figures of the text, except pairwise_national_2016 of rule report_build_figures)
 REPORT_FIGURE_NAMES = {
     "utility_logit": f"utility_logit_{WEATHER_YEAR}",
-    "national": f"national_ranking_{WEATHER_YEAR}",
+    "national": f"national_ranking_{WEATHER_YEAR}",                     # choice shares among all scenarios
+    "national_utility": f"national_ranking_utility_{WEATHER_YEAR}",
     "drivers": f"drivers_utility_difference_{WEATHER_YEAR}",
     "drivers_shared": f"drivers_shared_axis_{WEATHER_YEAR}",
     "languages": f"language_groups_{WEATHER_YEAR}",
+    "languages_striped": f"language_groups_{WEATHER_YEAR}_striped",
     "regions_map": f"regions_rank1_map_{WEATHER_YEAR}",
     "fairness": f"fairness_regions_{WEATHER_YEAR}",
     "weather_years": "weather_years_ranks",
     "language_map": "language_regions_map",
     "cost_price": f"cost_vs_price_change_{WEATHER_YEAR}",
-    "choice_shares": f"choice_shares_all_{WEATHER_YEAR}",       # not in the text (yet)
+    "drivers_stacked": f"drivers_stacked_{WEATHER_YEAR}",
+    "drivers_stacked_lang": f"drivers_stacked_lang_{WEATHER_YEAR}",
+    "support_map": f"{REPORT['reference_scenario'].removeprefix('policy_')}_support_map_{WEATHER_YEAR}",
+}
+# Slide versions of rule report_figures (report.slides): PDF in REPORT_FIGURES, PNG in report.slides.png_dir
+REPORT_SLIDE_NAMES = {
+    "support_map": f"{REPORT_FIGURE_NAMES['support_map']}_slide",
+    "drivers_all": f"drivers_stacked_all_{WEATHER_YEAR}_slide",
+    "language_shares": f"language_shares_{WEATHER_YEAR}_slide",
 }
 REPORT_TABLE_NAMES = {"national": f"national_ranking_{WEATHER_YEAR}", "regions": f"regions_{WEATHER_YEAR}",
                       "fairness": f"fairness_{WEATHER_YEAR}", "sensitivity": "sensitivity_rank1_changes"}
 REPORT_DATA = ["adjacent_pairs", "tie_groups", "drivers", "cost_price", "coefficients", "regions", "focus_region",
                "weather_pairs", "weather_ranks", "sensitivity", "utility_logit", "fairness", "fairness_summary",
-               "sensitivity_list", "wind_ownership", "wind_ownership_ranks", "choice_shares"]
+               "sensitivity_list", "wind_ownership", "wind_ownership_ranks", "choice_shares", "drivers_stacked"]
 REGIONAL_OUTPUTS = [  # part of rule all only with spatial.resolution: regional
     "build/data/utility_rankings_regional.csv",
     "build/data/sensitivity/reference_price_curve_regional.csv",
@@ -901,6 +914,7 @@ rule report_numbers:
         reference_price_switches_regional = rules.regional_reference_price.output.switches,
         cost_scale_curve = rules.cost_scale_regional.output.curve,
         exposure = rules.report_scenario_data.output.exposure,
+        scenario_years = rules.report_scenario_data.output.debug_csv,
         wind_attributes = expand("docs/sensitivities/{year}/{variant}/regional_attributes.csv", year=WEATHER_YEARS,
                                  variant=REPORT["wind_variant"])
     output:
@@ -910,6 +924,7 @@ rule report_numbers:
         table_regions = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['regions']}.tex",
         table_sensitivity = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['sensitivity']}.tex",
         table_fairness = f"{REPORT_TABLES}/{REPORT_TABLE_NAMES['fairness']}.tex",
+        table_appendix = f"{REPORT_TABLES}/appendix_scenarios.tex",
         data = expand("build/data/report/{name}.csv", name=REPORT_DATA)
     log: "build/logs/report_numbers.log"
     conda: "envs/default.yaml"
@@ -922,6 +937,7 @@ rule report_figures:
         settings = MODEL_SETTINGS,
         report = REPORT,
         names = REPORT_FIGURE_NAMES,
+        slide_names = REPORT_SLIDE_NAMES,
         boundaries = MAPS["boundaries"],
         crs = MAPS["crs"],
         tolerance = MAPS["simplify_tolerance_m"],
@@ -942,7 +958,9 @@ rule report_figures:
         district_shares = rules.language_shares.output.districts
     output:
         pdf = expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_FIGURE_NAMES.values()),
-        preview = expand("{dir}/{name}.png", dir=REPORT["preview_dir"], name=REPORT_FIGURE_NAMES.values())
+        preview = expand("{dir}/{name}.png", dir=REPORT["preview_dir"], name=REPORT_FIGURE_NAMES.values()),
+        slide_pdf = expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_SLIDE_NAMES.values()),
+        slide_png = expand("{dir}/{name}.png", dir=REPORT["slides"]["png_dir"], name=REPORT_SLIDE_NAMES.values())
     log: "build/logs/report_figures.log"
     conda: "envs/maps.yaml"
     script: "scripts/report_figures.py"
@@ -965,6 +983,7 @@ rule report_build_figures:
         weather_years = WEATHER_YEARS,
         weather_year = WEATHER_YEAR,
         region_names = REPORT["region_names"],
+        slides = REPORT["slides"],
         **FIGURE_PARAMS
     input:
         src = src_modules("scripts/report_build_figures.py"),
@@ -980,7 +999,9 @@ rule report_build_figures:
         pdf = [f"{REPORT_FIGURES}/{t['target']}.pdf" for s, t in REPORT["build_figures"].items()
                if s != FIGURE_LANGUAGE_MAP],
         preview = [f"{REPORT['preview_dir']}/{t['target']}.png" for s, t in REPORT["build_figures"].items()
-                   if s != FIGURE_LANGUAGE_MAP]
+                   if s != FIGURE_LANGUAGE_MAP],
+        slide_pdf = f"{REPORT_FIGURES}/{REPORT['slides']['pairwise']['target']}.pdf",
+        slide_png = f"{REPORT['slides']['png_dir']}/{REPORT['slides']['pairwise']['target']}.png"
     log: "build/logs/report_build_figures.log"
     conda: "envs/default.yaml"
     script: "scripts/report_build_figures.py"

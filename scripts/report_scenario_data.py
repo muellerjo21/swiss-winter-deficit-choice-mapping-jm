@@ -13,7 +13,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
 from config import SCENARIO_DISPLAY_NAMES
-from load_data import compute_land_from_capacity, import_quantities, load_canton_area, load_scenario_capacity
+from load_data import (compute_land_from_capacity, import_quantities, load_canton_area, load_scenario_capacity,
+                       load_scenario_system_cost)
 
 GWH_PER_TWH = 1000.0
 
@@ -69,6 +70,7 @@ if __name__ == "__main__":
         if not 0 <= row["share_unclipped"] <= 1:
             flags.insert(0, "clipped")
         row["flag"] = "; ".join(flags)
+        row["system_cost_meur"] = load_scenario_system_cost(nc)     # for the cost change per weather year
         rows.append(row)
     debug = pd.DataFrame(rows).sort_values(["weather_year", "scenario"])
     debug.to_csv(snakemake.output.debug_csv, index=False)

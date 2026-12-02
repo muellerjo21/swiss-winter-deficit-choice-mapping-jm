@@ -20,9 +20,10 @@ def test_pairwise_check(pairwise_checks, name):
     assert row["value"] <= row["tolerance"], f"{name}: {row['value']}"
 
 
-def test_matrix_complete(pairwise_matrix):
+def test_matrix_complete(pairwise_matrix, rankings_regional):
+    """Every pair of the scenarios of the main analysis (as in the regional ranking)."""
     n = pairwise_matrix["scenario_1"].nunique()
-    assert n == 12 and len(pairwise_matrix) == n * n
+    assert n == len(rankings_regional) and len(pairwise_matrix) == n * n
     assert not pairwise_matrix.duplicated(["scenario_1", "scenario_2"]).any()
 
 
