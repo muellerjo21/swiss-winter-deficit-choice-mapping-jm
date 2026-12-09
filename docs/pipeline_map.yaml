@@ -236,6 +236,26 @@ rules:
       Liest aus den Calliope-Ergebnissen Kapazität und Fläche von Alpine PV, Freiflächen-PV, Wind und Gas pro Region
       (Fairness) und die Importmengen aller Wetterjahre vor und nach dem Clipping (build/data/report/debug_imports.md, nur zur
       Prüfung).
+  ownership_sensitivity:
+    group: util
+    text: >-
+      Ownership-Sensitivität der regionalen Hauptanalyse: Besitzer von Alpine PV bzw. aller PV geändert oder Ownership
+      weggelassen, Ownership-Anteile pro Region neu aus den Kapazitäten, sonst gleiche Attribute und Draws; nationale
+      Choice shares, Ränge und Alpine PV gegen das beste andere Szenario in GR und VS.
+  renewable_methane_sensitivity:
+    group: util
+    text: >-
+      Sensitivität "erneuerbares Methan als Biomasse": CCGT/SCGT mit erneuerbarem Methan (optional auch Methan-CHP)
+      zählen als Biomasse statt Gas, Source-Anteile pro Region neu aus den Kapazitäten, sonst gleiche Attribute und
+      Draws; nationale Choice shares, Ränge und Alpine PV gegen S/CCGT (Ren. Methane).
+  today_comparison:
+    group: util
+    text: >-
+      Zusatzauswertung "Today (2024)": das heutige Energiesystem (Tabelle von Adrien plus Kapazitäten Ende 2024) als
+      zusätzliche Alternative neben allen 12 Szenarien (S/CCGT (Ren. Methane) + H2 wieder dabei, Attribute wie in
+      regional_attributes), mit den Formeln und Mappings der Szenarien und nationalen Werten in allen Regionen; Utility
+      und Rang, Paarvergleiche gegen alle Szenarien und Attributbeiträge gegenüber Alpine PV, mit und ohne
+      Kernbrennstoff als Import.
   report_numbers:
     group: out
     text: >-

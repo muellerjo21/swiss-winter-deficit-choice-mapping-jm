@@ -5,7 +5,11 @@ with the loaders of the pipeline (src/load_data.py):
   capacity density and therefore no land);
 - build/data/report/debug_imports.csv and .md (not for the thesis, for checking the import attribute): per scenario and weather
   year the annual net electricity import and the fuel imports (TWh), their sum, the final energy and the import share
-  before and after clipping to [0, 1], with a flag where the share was clipped or a quantity is negative."""
+  before and after clipping to [0, 1], with a flag where the share was clipped or a quantity is negative;
+- build/data/report/mellot_fig2.csv (slide mellot_fig2): per scenario of the main weather year the electricity
+  generation in Switzerland per technology, the fuel imports per carrier (TWh/a), the share of electrified building
+  heat (%) and the winter imports, exports and net imports of electricity (TWh) of report.mellot_fig2, with the values
+  of Mellot et al. (2024), Table 3 and Fig. 2 (checked)."""
 import sys
 from pathlib import Path
 
@@ -13,8 +17,9 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(snakemake.scriptdir).parent / "src"))
 from config import SCENARIO_DISPLAY_NAMES
-from load_data import (compute_land_from_capacity, import_quantities, load_canton_area, load_scenario_capacity,
-                       load_scenario_system_cost)
+from config import FOREIGN_CODES
+from load_data import (compute_land_from_capacity, get_ch_import_carrier_techs, import_quantities, load_canton_area,
+                       load_fuel_imports, load_scenario_capacity, load_scenario_system_cost, result_dataset)
 
 GWH_PER_TWH = 1000.0
 
@@ -30,6 +35,49 @@ def exposure(nc_path: str, scenario: str, groups: dict, area: dict) -> pd.DataFr
             rows.append({"scenario_id": scenario, "region": region, "group": group, "capacity_gw": float(c),
                          "land_km2": float(l), "land_share": float(l) / area[region]})
     return pd.DataFrame(rows)
+
+
+def swiss_production(nc_path: str, carrier: str) -> pd.Series:
+    """Annual carrier_prod of carrier per technology at the Swiss locations (GWh)."""
+    prod = result_dataset(nc_path)["carrier_prod"].sum("timesteps").to_pandas()
+    parts = prod.index.str.split("::", expand=True)
+    df = pd.DataFrame({"loc": parts.get_level_values(0), "tech": parts.get_level_values(1),
+                       "carrier": parts.get_level_values(2), "value": prod.values})
+    df = df[~df["loc"].isin(FOREIGN_CODES) & (df["carrier"] == carrier)]
+    return df.groupby("tech")["value"].sum()
+
+
+def overview(nc_path: str, scenario: str, o: dict) -> list:
+    """Rows (scenario_id, scenario, panel, item, value, mellot) of the slide mellot_fig2 (report.mellot_fig2)."""
+    def row(panel, item, value, mellot=None):
+        return {"scenario_id": scenario, "scenario": SCENARIO_DISPLAY_NAMES[scenario], "panel": panel, "item": item,
+                "value": value, "mellot": mellot}
+    electricity = swiss_production(nc_path, "electricity")
+    rows = [row("generation_twh", g["label"], electricity.reindex(g["techs"]).fillna(0).sum() / GWH_PER_TWH)
+            for g in o["generation"]]
+    fuels = load_fuel_imports(nc_path, {f["tech"]: f["carrier"] for f in o["fuels"]})
+    rows += [row("fuel_imports_twh", f["label"], fuels[f["tech"]] / GWH_PER_TWH) for f in o["fuels"]]
+    table3 = o["mellot_table3"].get(scenario, {})
+    rows.append(row("fuel_imports_twh", "Total", sum(fuels.values()) / GWH_PER_TWH, table3.get("fuel_imports_twh")))
+    heat = swiss_production(nc_path, o["heat"]["carrier"])
+    rows.append(row("heat_electrified_pct", "Electrified", 100 * heat.reindex(o["heat"]["electric"]).sum() / heat.sum(),
+                    table3.get("heat_electrification_pct")))
+    imp, exp = winter_trade(nc_path, o["winter_months"])
+    rows += [row("winter_twh", "Imports", imp, table3.get("gross_winter_imports_twh")),
+             row("winter_twh", "Exports", exp),
+             row("winter_twh", "Net imports", imp - exp, o["winter_net_import_twh"].get(scenario))]
+    return rows
+
+
+def winter_trade(nc_path: str, months: list) -> tuple:
+    """Electricity imports into and exports out of Switzerland over the cross-border lines in the winter months (TWh),
+    as load_scenario_net_import, restricted to the time steps of the months."""
+    ds = result_dataset(nc_path)
+    lines = get_ch_import_carrier_techs(ds)
+    winter = pd.DatetimeIndex(ds["timesteps"].values).month.isin(months)
+    imp = ds["carrier_prod"].sel(loc_tech_carriers_prod=lines).sum("loc_tech_carriers_prod").values
+    exp = abs(ds["carrier_con"].sel(loc_tech_carriers_con=lines)).sum("loc_tech_carriers_con").values
+    return imp[winter].sum() / GWH_PER_TWH, exp[winter].sum() / GWH_PER_TWH
 
 
 def debug_md(t: pd.DataFrame, labels: dict) -> str:
@@ -54,6 +102,15 @@ if __name__ == "__main__":
     area = load_canton_area(snakemake.input.canton_area)
     main = [exposure(nc, s, p.exposure_techs, area) for s, nc in zip(p.main_scenarios, snakemake.input.main_files)]
     pd.concat(main, ignore_index=True).to_csv(snakemake.output.exposure, index=False)
+    o = p.mellot_fig2
+    for f in o["fuels"]:                        # carriers of the fuel import technologies as in imports
+        f["carrier"] = {**p.fuel_techs, **p.diesel_techs}[f["tech"]]
+    ov = pd.DataFrame([r for s, nc in zip(p.main_scenarios, snakemake.input.main_files) for r in overview(nc, s, o)])
+    checked = ov.dropna(subset=["mellot"])
+    dev = (checked["value"] - checked["mellot"]).abs()
+    if (dev > o["tolerance"]).any():
+        raise ValueError(f"mellot_fig2 differs from Mellot et al.:\n{checked[dev > o['tolerance']]}")
+    ov.to_csv(snakemake.output.mellot_fig2, index=False)
 
     labels = {"net_electricity_import_gwh": "net_electricity_twh",
               **{f"{t}_gwh": f"{t.removeprefix('import_')}_twh" for t in {**p.fuel_techs, **p.diesel_techs}}}

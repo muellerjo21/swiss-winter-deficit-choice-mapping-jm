@@ -864,12 +864,15 @@ def scenario_order_note(order: list, cost: pd.Series, by_cost: bool) -> str:
 def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path, decimals: int,
                         name: str = "fig9_pairwise_choice_probability", formats=("png", "pdf"),
                         show_interval: bool = True, cell_unit: str = "%", full: bool = False,
-                        colorbar: str = "bottom", figsize: tuple = (17, 16), cell_aspect: str = "equal") -> None:
+                        colorbar: str = "bottom", figsize: tuple = (17, 16), cell_aspect: str = "equal",
+                        wrap_labels: int = None, cell_weight: str = "bold") -> None:
     """Lower triangle incl. diagonal (full=True: the full matrix, diagonal grey without value): P(scenario 1 (row) >
     scenario 2 (column)) in %, expected value large, credible interval small below (show_interval); cell_unit after
     the values ("" when the unit is on the colour bar only). Colour: orange (0 %) - beige (50 %) - blue (100 %).
     colorbar: "bottom" (horizontal below the matrix) or "right" (vertical next to it, e.g. a wide slide figsize);
-    cell_aspect "auto": cells fill the figure (wider than high in a wide figsize) instead of square."""
+    cell_aspect "auto": cells fill the figure (wider than high in a wide figsize) instead of square; wrap_labels: scenario
+    names on several lines of at most this many characters (wider cells on a narrow page); cell_weight: font weight of
+    the values."""
     order = matrix.sort_values("row").drop_duplicates("row")["scenario_1"].tolist()
     n = len(order)
     lower = (matrix[matrix["column"] != matrix["row"]] if full else matrix[matrix["column"] <= matrix["row"]])
@@ -883,12 +886,12 @@ def fig_pairwise_matrix(matrix: pd.DataFrame, fs: FigureSettings, out_dir: Path,
     for _, r in lower.iterrows():
         color = text_color_on(CHOICE_CMAP(r["p_mean"]))
         ax.text(r["column"], r["row"] - (0.1 if show_interval else 0), f"{100 * r['p_mean']:.{decimals}f}{cell_unit}",
-                ha="center", va="center", fontsize=11.5, fontweight="bold", color=color)
+                ha="center", va="center", fontsize=11.5, fontweight=cell_weight, color=color)
         if not show_interval:
             continue
         ax.text(r["column"], r["row"] + 0.25, f"({100 * r['p_low']:.{decimals}f}–{100 * r['p_high']:.{decimals}f}%)",
                 ha="center", va="center", fontsize=7.8, color=color)
-    labels = [display_name(s) for s in order]
+    labels = [display_name(s) if wrap_labels is None else textwrap.fill(display_name(s), wrap_labels) for s in order]
     ax.set_xticks(range(n))
     ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor")
     ax.set_yticks(range(n))

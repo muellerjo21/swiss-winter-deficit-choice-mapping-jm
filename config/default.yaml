@@ -482,8 +482,11 @@ attributes:
         hydro_reservoir: public
         pumped_hydro: public
         nuclear: public
+        # technology names of today's system (report.today_comparison; not in the scenarios)
+        chp_natgas: commercial
+        current_mswi: commercial
     # Source category of the choice model per technology; PV (pv_reference_techs) is the reference, coal and nuclear
-    # have no Swiss technology (share 0); hydropower has no category (capacities frozen by Mellot et al.)
+    # have no technology in the scenarios (share 0); hydropower has no category (capacities frozen by Mellot et al.)
     source:
         wind_onshore_monopoly: source_wind
         wind_onshore_competing: source_wind
@@ -494,6 +497,10 @@ attributes:
         chp_methane: source_gas
         chp_biofuel: source_biomass
         chp_waste: source_biomass
+        # technology names of today's system (report.today_comparison; not in the scenarios)
+        nuclear: source_nuclear
+        chp_natgas: source_gas
+        current_mswi: source_biomass
     # Electricity-producing technologies deliberately without an assignment; every other electricity producer must be
     # mapped (src/checks.py stops the workflow otherwise). Storage releases stored electricity and owns no generation.
     ownership_excluded: [battery, hydrogen_electricity_storage]
@@ -699,10 +706,15 @@ report:
     # blue as the choice-probability scale of fig9/fig10), white at 50 %; scale symmetric around 50 % up to the largest
     # deviation of the regions
     support_map_colors: [1, 0]
+    # shift of code and value of crowded regions on the map with values (slide), points at the text font size
+    support_map_label_offsets: {LU: [-6, 3], NW_OW: [0, -5], ZG: [-2, 0], SZ: [1, -6], SG: [12, -3], GL: [5, -4],
+                                AI_AR: [7, 3], UR: [5, -2]}
     # Base scenario of the utility figure (utility difference and choice probability against this scenario)
     logit_base_scenario: baseline_no_self_sufficiency_result_4H
     # Region whose utility is decomposed in the text
     focus_region: AG
+    # Slide drivers_<region>: contributions of report.stacked_drivers.groups to U(first) - U(second) in one region
+    region_comparison: {region: GR, scenarios: [policy_alpine_pv, policy_sccgt_no_h2]}
     # English region names of the text and tables
     region_names: {ZH: Zurich, BE: Bern, LU: Lucerne, UR: Uri, SZ: Schwyz, GL: Glarus, ZG: Zug, FR: Fribourg,
                    SO: Solothurn, SH: Schaffhausen, SG: St.~Gallen, GR: Graubünden, AG: Aargau, TG: Thurgau,
@@ -810,6 +822,153 @@ report:
     min_font_pt: 7
     preview_dir: build/figures/preview
     preview_dpi: 150
+    # Slide after Mellot et al. (2024), Fig. 2 (mellot_fig2_slide, main weather year, size slide_cm, sans-serif font
+    # font_family, first available): per scenario (a) annual system cost vs. EP2050+ (bn CHF/a, system_costs.csv),
+    # (b) winter exports minus winter imports of electricity (winter_months), (c) electricity generation in Switzerland
+    # per technology (annual carrier_prod of electricity at the Swiss locations; storage: gross output, as Mellot), (d)
+    # fuel imports per carrier (imports.fuel_techs and imports.diesel_techs). Rows: groups from the top (solid line
+    # below the first = reference, dashed lines between the others); highlighted names bold in highlight_color.
+    # Checks: mellot_table3 = total fuel imports [TWh], buildings heat electrification [%] and gross winter imports
+    # [TWh] of Mellot et al. (2024), Table 3; winter_net_import_twh = net winter import (Mellot, Fig. 2); the computed
+    # values must match within tolerance (the values of the paper are rounded to 0.1).
+    mellot_fig2:
+        slide_cm: [30, 13]
+        # mellot_fig2_drivers_slide: cost, generation and fuel imports (no winter deficit) plus the utility
+        # contributions minus their mean over all scenarios (as drivers_all_slide) on the right, legends below; size
+        # and width ratio of that panel (cost 1.9, generation 2.6, fuel imports 1.15)
+        drivers_slide_cm: [40, 13]
+        drivers_width_ratio: 4.0
+        font_family: [Arial, Helvetica, Liberation Sans, DejaVu Sans]
+        groups:
+            - [baseline_no_self_sufficiency_result_4H]
+            - [baseline]
+            - [policy_sccgt_daccs, policy_sccgt_plus_h2, policy_sccgt_no_h2, policy_alpine_pv, policy_wind_x2,
+               policy_roof_pv, policy_chp, policy_h2_imports_only]
+            - [policy_mix, policy_remix]
+        highlight: [policy_mix, policy_remix, policy_alpine_pv, baseline]
+        highlight_color: "#215CAF"
+        cost_color: "#9ccbe0"
+        winter_color: "#a9bcdb"
+        winter_months: [10, 11, 12, 1, 2, 3]
+        # segments up to this size (TWh) are not drawn (numerical residue of the optimisation, e.g. 1e-5 TWh)
+        min_segment_twh: 0.005
+        # stacked in this order; colours of Mellot et al. (2024), Fig. 2
+        generation:
+            - {label: PV (roof), techs: [roof_mounted_pv], color: "#ffcc00"}
+            - {label: Hydro (reservoir), techs: [hydro_reservoir], color: "#2457d6"}
+            - {label: Hydro (run-of-river), techs: [hydro_run_of_river], color: "#5b8ff0"}
+            - {label: Pumped hydro, techs: [pumped_hydro], color: "#2a74b8"}
+            - {label: Wind, techs: [wind_onshore_monopoly, wind_onshore_competing], color: "#7fdc8c"}
+            - {label: CHP, techs: [chp_biofuel, chp_methane, chp_waste], color: "#7a3a06"}
+            - {label: CCGT (ren. methane), techs: [ccgt, scgt_renewable], color: "#dcdcdc"}
+            - {label: CCGT (natural gas), techs: [ccgt_natgas, scgt_natgas], color: "#000000"}
+            - {label: Alpine PV, techs: [alpine_pv_subsidised, alpine_pv_not_subsidised], color: "#e0a000"}
+            - {label: Hydrogen electricity storage, techs: [hydrogen_electricity_storage], color: "#ff6eb4"}
+        # fuel imports; colours of the plants that use the fuel
+        fuels:
+            - {label: Natural gas, tech: import_natgas, color: "#000000"}
+            - {label: Synthetic methane, tech: import_synmethane, color: "#dcdcdc"}
+            - {label: Hydrogen, tech: import_hydrogen, color: "#ff6eb4"}
+            - {label: Synthetic diesel, tech: import_syndiesel, color: "#8a8d00"}
+        heat: {carrier: buildings_heat, electric: [hp_tech_heat_to_demand, electric_heater_tech_heat_to_demand]}
+        mellot_table3:
+            baseline_no_self_sufficiency_result_4H: {fuel_imports_twh: 9.1, heat_electrification_pct: 36.3,
+                                                     gross_winter_imports_twh: 24.7}
+            policy_sccgt_daccs: {fuel_imports_twh: 31.8, heat_electrification_pct: 100, gross_winter_imports_twh: 25.3}
+            policy_sccgt_plus_h2: {fuel_imports_twh: 0, heat_electrification_pct: 100, gross_winter_imports_twh: 24.4}
+            policy_sccgt_no_h2: {fuel_imports_twh: 0, heat_electrification_pct: 100, gross_winter_imports_twh: 24.4}
+            policy_alpine_pv: {fuel_imports_twh: 0, heat_electrification_pct: 56.4, gross_winter_imports_twh: 24.0}
+            policy_wind_x2: {fuel_imports_twh: 16.3, heat_electrification_pct: 32.4, gross_winter_imports_twh: 22.7}
+            policy_roof_pv: {fuel_imports_twh: 17.8, heat_electrification_pct: 32.4, gross_winter_imports_twh: 22.5}
+            policy_chp: {fuel_imports_twh: 17.4, heat_electrification_pct: 33.5, gross_winter_imports_twh: 23.2}
+            policy_h2_imports_only: {fuel_imports_twh: 18.7, heat_electrification_pct: 3.0,
+                                     gross_winter_imports_twh: 22.3}
+            policy_mix: {fuel_imports_twh: 26.9, heat_electrification_pct: 100, gross_winter_imports_twh: 25.2}
+            policy_remix: {fuel_imports_twh: 0, heat_electrification_pct: 66.9, gross_winter_imports_twh: 24.3}
+        winter_net_import_twh: {baseline_no_self_sufficiency_result_4H: 9, baseline: 5, policy_sccgt_daccs: 5,
+                                policy_sccgt_plus_h2: 5, policy_sccgt_no_h2: 5, policy_alpine_pv: 5,
+                                policy_wind_x2: 5, policy_roof_pv: 5, policy_chp: 5, policy_h2_imports_only: 5,
+                                policy_mix: 5, policy_remix: 5}
+        tolerance: 0.06
+    # Mapping sensitivities of the regional main analysis (rules ownership_sensitivity and
+    # renewable_methane_sensitivity, scripts/mapping_sensitivity.py; weather year of the main analysis, same draws):
+    # per variant the listed technologies get another value in attributes.<attribute> (ownership: owner, source:
+    # source category; all: every technology of the mapping); the shares of that attribute are recomputed per region
+    # from the capacities, all other attributes as in build/data/regional/regional_attributes.csv. Outputs
+    # build/data/report/<rule>_*.csv with the national choice shares and ranks, P(rank 1), scenario against the best
+    # other scenario in regions, national pairwise choice probabilities of pairs.
+    ownership_sensitivity:
+        attribute: ownership
+        scenario: policy_alpine_pv
+        regions: [GR, VS]
+        variants:
+            base: {}
+            alpine_pv_public: {alpine_pv_subsidised: public, alpine_pv_not_subsidised: public}
+            alpine_pv_community: {alpine_pv_subsidised: community, alpine_pv_not_subsidised: community}
+            all_pv_public: {roof_mounted_pv: public, open_field_pv: public, alpine_pv_subsidised: public,
+                            alpine_pv_not_subsidised: public}
+            ownership_omitted: {all: public}
+    # renewable methane (ccgt, scgt_renewable; optionally chp_methane) counted as biomass instead of gas
+    renewable_methane_sensitivity:
+        attribute: source
+        scenario: policy_alpine_pv
+        pairs: [[policy_alpine_pv, policy_sccgt_no_h2]]
+        variants:
+            base: {}
+            ren_methane_biomass: {ccgt: source_biomass, scgt_renewable: source_biomass}
+            ren_methane_chp_biomass: {ccgt: source_biomass, scgt_renewable: source_biomass, chp_methane: source_biomass}
+    # Additional comparison "Today (2024)" (rule today_comparison, scripts/today_comparison.py): today's energy system
+    # as one more alternative next to the scenarios of the main analysis (weather year 2016, same part-worths and
+    # draws); the main results stay unchanged. Only national values exist: the national shares are used in all regions.
+    today_comparison:
+        id: today
+        name: Today (2024)
+        color: "#215CAF"           # Today in the figures (today_comparison_utility, today_comparison_drivers)
+        # scenarios of excluded_scenarios that the comparison includes again (all 12 scenarios of Mellot et al.); their
+        # regional attributes are computed as in rule regional_attributes (checked on the other scenarios)
+        extra_scenarios: [policy_sccgt_plus_h2]
+        # rankings of the run with all 12 scenarios (before excluded_scenarios, commit 1309d19, archived): the
+        # scenarios must keep utility and rank
+        reference_rankings: build/figures/archive_2026-12-02/numbers/utility_rankings_regional.csv
+        # Adrien's table (sections installed_capacity, carrier_flow, fuel_supply, final_demand, primary_energy_supply)
+        file: data/raw/today_energy_system.csv
+        # Capacities at the end of 2024 (GW, national) not in the table: nuclear = ENSI net capacity; current_mswi =
+        # waste incineration (KVA), mapped like chp_waste; the Birr reserve power plant is not counted
+        capacity_gw: {nuclear: 2.973, current_mswi: 0.396}
+        # CHP without KVA (GW), split over these technologies by their electricity production in the table
+        # (carrier_flow; gas: chp_natgas + chp_methane 336 GWh, chp_biofuel 1'072 GWh)
+        chp_gw: 0.487
+        chp_techs: [chp_natgas, chp_methane, chp_biofuel]
+        # Capacities from the table (section installed_capacity)
+        table_techs: [roof_mounted_pv, wind_onshore_monopoly]
+        # Hydropower: the capacities of the scenarios of Mellot et al. (identical in all scenarios, checked); WASTA
+        # 2024 (GW) for the comparison only
+        scenario_techs: [hydro_reservoir, hydro_run_of_river, pumped_hydro]
+        wasta_2024_gw: {hydro_reservoir: 8.257, hydro_run_of_river: 4.275, pumped_hydro: 3.517}
+        price_change: 0.0          # today's price is the reference of the price attribute
+        transmission_change: 0.0
+        # Import share as for the scenarios (imports.definition electricity_fuels_diesel, denominator final_energy):
+        # (net electricity import + imported fuels) / final energy, clipped to [0, 1]. Rows of section fuel_supply:
+        # electricity import and export, imported fuels (natural gas, coal, oil products); nuclear fuel: carrier of
+        # section primary_energy_supply. Variants: nuclear fuel counted as import or not
+        electricity_import: Electricity Imports
+        electricity_export: Electricity Exports
+        imported_fuels: [import_natgas, supply_coal, supply_diesel, supply_gasoline, supply_heating_oil]
+        nuclear_fuel: nuclear
+        import_variants:
+            A: {label: without nuclear fuel, nuclear_fuel: false}
+            B: {label: nuclear fuel imported, nuclear_fuel: true}
+        # national pairwise comparisons: Today against every scenario; attribute contributions relative to
+        # report.reference_scenario (as Figure drivers)
+    # Slide of the posterior densities of the part-worths (coefficient_density_slide; model coefficients
+    # beta_partworths of data.choice_model per survey unit, all draws) of group, compare_group dashed in the same colour
+    # (null: none); one colour per attribute (report.attribute_names)
+    coefficient_density:
+        group: DE-CH
+        compare_group: null
+        colors: {cost: "#2a78d6", source_coal: "#4a3aa7", source_gas: "#e87ba4", source_nuclear: "#0f6e74",
+                 import: "#eb6834", source_biomass: "#5b8fd6", source_wind: "#eda100", land: "#1baf7a",
+                 transmission: "#3b3a37", ownership_commercial: "#008300", ownership_community: "#7a4a1e"}
     # Slide versions of report figures (suffix _slide, same style; text figures unchanged): PDF in output.figures, PNG
     # with dpi in png_dir. pairwise: export of fig9 as build_figures, with the colour bar right of the matrix
     # (colorbar: right) and a wide figure (figsize in inches before scaling to figure_width_in, 16:10; cell_aspect auto:
@@ -817,10 +976,17 @@ report:
     slides:
         png_dir: build/figures/png
         dpi: 300
-        # width / height of the wide slide figures (language_shares)
+        # width / height of the wide slide figures (language_shares, national ranking, weather years)
         aspect: 1.6
+        # factor on all font sizes of the slide versions (text versions unchanged), so that they are readable on a
+        # projector; pairwise: its own slide_font_scale on top of its font_scale (the 11 x 11 values need the width)
+        font_scale: 1.6
+        # wide slide of the national ranking (national_ranking_<year>_slide_wide): size; fonts scaled with the width
+        # relative to figure_width_in (same proportion as the text version)
+        wide: {width_cm: 24, height_cm: 11}
         pairwise: {target: pairwise_national_2016_slide, font_scale: 0.65, tight: true, show_interval: false,
-                   cell_unit: "", full: true, colorbar: right, figsize: [16, 10], cell_aspect: auto}
+                   cell_unit: "", full: true, colorbar: right, figsize: [16, 10], cell_aspect: auto,
+                   wrap_labels: null, cell_weight: normal, slide_font_scale: 1.5}
     # Figures: width (inches, = \linewidth of the thesis: 16 cm) and font size (pt) of all report figures
     figure_width_in: 6.3
     figure_font_size: 9

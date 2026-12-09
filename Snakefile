@@ -14,6 +14,7 @@ include: "rules/common.smk"
 config.update(numbers_from_text(dict(config)))
 # Scenarios left out of the whole analysis (excluded_scenarios): removed here, so that every rule and script sees
 # only the remaining ones
+ALL_SCENARIOS = dict(config["scenarios"])  # incl. excluded_scenarios (rule today_comparison only)
 config["scenarios"] = {s: f for s, f in config["scenarios"].items() if s not in config["excluded_scenarios"]}
 # The scripts read the configuration of this run, including --config overrides, through src/config.py
 os.environ.update({"SWISS_WINTER_DEFICIT_CONFIG": json.dumps(config)})
@@ -122,18 +123,28 @@ REPORT_FIGURE_NAMES = {
     "drivers_stacked": f"drivers_stacked_{WEATHER_YEAR}",
     "drivers_stacked_lang": f"drivers_stacked_lang_{WEATHER_YEAR}",
     "support_map": f"{REPORT['reference_scenario'].removeprefix('policy_')}_support_map_{WEATHER_YEAR}",
+    "today_drivers": f"today_comparison_drivers_{WEATHER_YEAR}",
+    "today_utility": f"today_comparison_utility_{WEATHER_YEAR}",
 }
 # Slide versions of rule report_figures (report.slides): PDF in REPORT_FIGURES, PNG in report.slides.png_dir
 REPORT_SLIDE_NAMES = {
     "support_map": f"{REPORT_FIGURE_NAMES['support_map']}_slide",
     "drivers_all": f"drivers_stacked_all_{WEATHER_YEAR}_slide",
     "language_shares": f"language_shares_{WEATHER_YEAR}_slide",
+    "region_drivers": f"drivers_{REPORT['region_comparison']['region']}_{WEATHER_YEAR}_slide",
+    "national": f"national_ranking_{WEATHER_YEAR}_slide",
+    "national_wide": f"national_ranking_{WEATHER_YEAR}_slide_wide",
+    "weather_years": "weather_years_ranks_slide",
+    "mellot_fig2": "mellot_fig2_slide",
+    "mellot_fig2_drivers": "mellot_fig2_drivers_slide",
+    "coefficient_density": "coefficients_density_slide",
 }
 REPORT_TABLE_NAMES = {"national": f"national_ranking_{WEATHER_YEAR}", "regions": f"regions_{WEATHER_YEAR}",
                       "fairness": f"fairness_{WEATHER_YEAR}", "sensitivity": "sensitivity_rank1_changes"}
 REPORT_DATA = ["adjacent_pairs", "tie_groups", "drivers", "cost_price", "coefficients", "regions", "focus_region",
                "weather_pairs", "weather_ranks", "sensitivity", "utility_logit", "fairness", "fairness_summary",
-               "sensitivity_list", "wind_ownership", "wind_ownership_ranks", "choice_shares", "drivers_stacked"]
+               "sensitivity_list", "wind_ownership", "wind_ownership_ranks", "choice_shares", "drivers_stacked",
+               "system_costs", "region_drivers", "coefficient_draws"]
 REGIONAL_OUTPUTS = [  # part of rule all only with spatial.resolution: regional
     "build/data/utility_rankings_regional.csv",
     "build/data/sensitivity/reference_price_curve_regional.csv",
@@ -144,6 +155,9 @@ REGIONAL_OUTPUTS = [  # part of rule all only with spatial.resolution: regional
     *expand(FIGURE_PATH, figure=FIGURES_REGIONAL, fmt=FIGURE_FORMATS),
     *expand(FIGURE_PATH, figure=[FIGURE_PAIRWISE, *FIGURES_MAPS], fmt=PAIRWISE_FORMATS),
     *expand(FIGURE_PATH, figure=FIGURE_LANGUAGE_MAP, fmt=PNG_PDF),
+    "build/data/report/ownership_sensitivity_summary.csv",
+    "build/data/report/renewable_methane_sensitivity_summary.csv",
+    "build/data/report/today_comparison_attributes.csv",
 ]
 
 
@@ -861,7 +875,8 @@ rule report_scenario_data:
         main_scenarios = list(SCENARIOS),
         year_scenarios = [(y, s) for y in WEATHER_YEARS for s in SCENARIOS_BY_YEAR[y]],
         fuel_techs = config["imports"]["fuel_techs"],
-        diesel_techs = config["imports"]["diesel_techs"]
+        diesel_techs = config["imports"]["diesel_techs"],
+        mellot_fig2 = REPORT["mellot_fig2"]
     input:
         src = src_modules("scripts/report_scenario_data.py"),
         canton_area = config["data"]["canton_area"],
@@ -869,11 +884,90 @@ rule report_scenario_data:
         all_files = [str(scenario_dir(y) / SCENARIOS_BY_YEAR[y][s]) for y in WEATHER_YEARS for s in SCENARIOS_BY_YEAR[y]]
     output:
         exposure = "build/data/report/exposure.csv",
+        mellot_fig2 = "build/data/report/mellot_fig2.csv",
         debug_csv = REPORT["output"]["debug_imports"] + ".csv",
         debug_md = REPORT["output"]["debug_imports"] + ".md"
     log: "build/logs/report_scenario_data.log"
     conda: "envs/default.yaml"
     script: "scripts/report_scenario_data.py"
+
+
+MAPPING_SENSITIVITY = dict(  # shared params and inputs of the mapping sensitivities (scripts/mapping_sensitivity.py)
+    params = dict(settings = MODEL_SETTINGS, scenario_ids = list(SCENARIOS),
+                  credible_interval = config["utility"]["credible_interval"],
+                  interval_type = config["utility"]["interval_type"], mobile_share = config["utility"]["mobile_share"],
+                  exclude = EXCLUDE, coefficient_overrides = COEFFICIENT_OVERRIDES),
+    input = dict(src = src_modules("scripts/mapping_sensitivity.py"), choice_model = CHOICE_MODEL["file"],
+                 population = rules.regional_reference.output.population,
+                 attributes = rules.regional_attributes.output.attributes,
+                 nc = [SCENARIO_DIR / SCENARIOS[s] for s in SCENARIOS]))
+
+
+rule ownership_sensitivity:
+    message: "Ownership sensitivity of the regional main analysis (report.ownership_sensitivity)."
+    params:
+        **MAPPING_SENSITIVITY["params"],
+        options = REPORT["ownership_sensitivity"]
+    input: **MAPPING_SENSITIVITY["input"]
+    output:
+        attributes = "build/data/report/ownership_sensitivity_attributes.csv",
+        shares = "build/data/report/ownership_sensitivity_shares.csv",
+        regions = "build/data/report/ownership_sensitivity_regions.csv",
+        summary = "build/data/report/ownership_sensitivity_summary.csv"
+    log: "build/logs/ownership_sensitivity.log"
+    conda: "envs/default.yaml"
+    script: "scripts/mapping_sensitivity.py"
+
+
+rule renewable_methane_sensitivity:
+    message: "Renewable methane counted as biomass (report.renewable_methane_sensitivity)."
+    params:
+        **MAPPING_SENSITIVITY["params"],
+        options = REPORT["renewable_methane_sensitivity"]
+    input: **MAPPING_SENSITIVITY["input"]
+    output:
+        attributes = "build/data/report/renewable_methane_sensitivity_attributes.csv",
+        shares = "build/data/report/renewable_methane_sensitivity_shares.csv",
+        pairs = "build/data/report/renewable_methane_sensitivity_pairs.csv",
+        summary = "build/data/report/renewable_methane_sensitivity_summary.csv"
+    log: "build/logs/renewable_methane_sensitivity.log"
+    conda: "envs/default.yaml"
+    script: "scripts/mapping_sensitivity.py"
+
+
+rule today_comparison:
+    message: "Today's energy system (2024) as an additional alternative next to the scenarios (report.today_comparison)."
+    params:
+        **MAPPING_SENSITIVITY["params"],
+        options = REPORT["today_comparison"],
+        reference = REPORT["reference_scenario"],
+        weather_year = WEATHER_YEAR,
+        tabcolsep = REPORT["appendix_tabcolsep_pt"],
+        # attributes of the extra scenarios as rule regional_attributes
+        imports = config["imports"],
+        land_definition = config["land"]["definition"],
+        cost_options = dict(cost_scale=COST_SCALE, cost_scope=COST_SCOPE, cost_groups=COST_GROUPS, power_fuel=POWER_FUEL),
+        energy_reference = ENERGY_REFERENCE,
+        margin = MARGIN
+    input:
+        **{**MAPPING_SENSITIVITY["input"], "src": src_modules("scripts/today_comparison.py")},
+        extra_nc = [SCENARIO_DIR / ALL_SCENARIOS[s][WEATHER_YEAR] for s in REPORT["today_comparison"]["extra_scenarios"]],
+        table = REPORT["today_comparison"]["file"],
+        canton_area = config["data"]["canton_area"],
+        elcom = rules.regional_reference.output.elcom,
+        eur_chf = f"build/data/reference/eur_chf_{REFERENCE_YEAR}.json",
+        rankings = rules.regional_utility.output.rankings,
+        reference_rankings = REPORT["today_comparison"]["reference_rankings"]
+    output:
+        capacity = "build/data/report/today_comparison_capacity.csv",
+        attributes = "build/data/report/today_comparison_attributes.csv",
+        utilities = "build/data/report/today_comparison_utilities.csv",
+        pairs = "build/data/report/today_comparison_pairs.csv",
+        drivers = "build/data/report/today_comparison_drivers.csv",
+        table = f"{REPORT_TABLES}/today_comparison_attributes.tex"
+    log: "build/logs/today_comparison.log"
+    conda: "envs/default.yaml"
+    script: "scripts/today_comparison.py"
 
 
 rule report_numbers:
@@ -914,6 +1008,7 @@ rule report_numbers:
         reference_price_switches_regional = rules.regional_reference_price.output.switches,
         cost_scale_curve = rules.cost_scale_regional.output.curve,
         exposure = rules.report_scenario_data.output.exposure,
+        eur_chf = f"build/data/reference/eur_chf_{REFERENCE_YEAR}.json",
         scenario_years = rules.report_scenario_data.output.debug_csv,
         wind_attributes = expand("docs/sensitivities/{year}/{variant}/regional_attributes.csv", year=WEATHER_YEARS,
                                  variant=REPORT["wind_variant"])
@@ -955,7 +1050,10 @@ rule report_figures:
         numbers = rules.report_numbers.output.numbers_csv,
         data = rules.report_numbers.output.data,
         rankings = rules.regional_utility.output.rankings,
-        district_shares = rules.language_shares.output.districts
+        district_shares = rules.language_shares.output.districts,
+        mellot_fig2 = "build/data/report/mellot_fig2.csv",
+        today_drivers = "build/data/report/today_comparison_drivers.csv",
+        today_utilities = "build/data/report/today_comparison_utilities.csv"
     output:
         pdf = expand("{dir}/{name}.pdf", dir=REPORT_FIGURES, name=REPORT_FIGURE_NAMES.values()),
         preview = expand("{dir}/{name}.png", dir=REPORT["preview_dir"], name=REPORT_FIGURE_NAMES.values()),

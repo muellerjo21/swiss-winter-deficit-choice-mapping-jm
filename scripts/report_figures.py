@@ -73,8 +73,22 @@ def save(fig, key: str) -> None:
     plt.close(fig)
 
 
-def save_slide(fig, key: str) -> None:
-    """Slide version (report.slides): vector PDF next to the text figures, PNG with report.slides.dpi."""
+SLIDE_SCALE = R["slides"]["font_scale"]
+
+
+def save_slide(fig, key: str, scale: float = None) -> None:
+    """Slide version (report.slides): all font sizes times scale (None: report.slides.font_scale, readable on a
+    projector; the constrained layout adapts when saving), vector PDF next to the text figures, PNG with
+    report.slides.dpi."""
+    for text in fig.findobj(matplotlib.text.Text):
+        text.set_fontsize(text.get_fontsize() * (SLIDE_SCALE if scale is None else scale))
+    fig.canvas.draw()                              # x labels wider than the figure: on two lines
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        label = ax.xaxis.label
+        box = label.get_window_extent(renderer)
+        if label.get_text() and (box.x0 < 0 or box.x1 > fig.bbox.width):
+            label.set_text("\n".join(textwrap.wrap(label.get_text(), len(label.get_text()) // 2 + 8)))
     fig.savefig(f"{R['output']['figures']}/{p.slide_names[key]}.pdf", metadata={"CreationDate": None, "ModDate": None})
     png = Path(R["slides"]["png_dir"]) / f"{p.slide_names[key]}.png"
     png.parent.mkdir(parents=True, exist_ok=True)
@@ -185,8 +199,9 @@ save(fig, "national_utility")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # National ranking as choice shares among all scenarios at once (multinomial logit per draw and region, population-
-# weighted): mean and HDI, sorted by share, dashed line at the equal share 1/n; tie groups of the utility ranking as
-# alternating bands (rows of a group: from its first to its last scenario in the share order)
+# weighted): mean and HDI, dashed line at the equal share 1/n. Rows, rank numbers and tie groups follow the national
+# utility ranking (rank_national, as the tables and the text): averaging the regional shares is not linear in the
+# utilities, so the order of the mean shares can differ from the utility ranks within a tie group
 # ---------------------------------------------------------------------------------------------------------------------
 cs_ = pd.read_csv(DATA["choice_shares"])
 SHARE_LABEL = f"Choice share among all scenarios, mean and {CI} [%]"
@@ -200,28 +215,40 @@ def equal_share_line(ax) -> None:
     ax.axvline(100 / cs_["n_scenarios"].iloc[0], color=TEXT_SECONDARY, linewidth=0.8, linestyle=(0, (4, 3)), zorder=1)
 
 
-csn = shares_of("national").sort_values("share_mean", ascending=False)
-share_order = list(csn.index)
-fig, ax = plt.subplots(figsize=(W, 3.4), layout="constrained")
-for g, members in t_main.groupby("tie_group"):
-    rows = [share_order.index(s) for s in members.index]
-    if g % 2 == 0:
-        ax.axhspan(min(rows) - 0.5, max(rows) + 0.5, color=GRID, alpha=0.6, linewidth=0, zorder=0)
-    ax.text(1.01, (min(rows) + max(rows)) / 2, f"Group {g}", transform=ax.get_yaxis_transform(), ha="left",
-            va="center", fontsize=R["figure_font_size"] - 1.5, color=TEXT_SECONDARY)
-for i, (s, r) in enumerate(csn.iterrows()):
-    ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i, i], color=TEXT_SECONDARY, linewidth=2,
-            solid_capstyle="round", zorder=2)
-    ax.plot(100 * r["share_mean"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
-            markeredgewidth=0.8, zorder=3)
-equal_share_line(ax)
-ax.set_yticks(np.arange(len(csn)), [f"{int(rk.loc[s, 'rank_national'])}  {name(s)}" for s in share_order])
-ax.invert_yaxis()
-ax.set_xlabel(SHARE_LABEL)
-ax.tick_params(axis="y", length=0)
-ax.spines["left"].set_visible(False)
-xgrid(ax)
-save(fig, "national")
+share_order = list(nat.index)
+csn = shares_of("national").loc[share_order]
+
+
+def national_share_figure(height: float, width: float = W, group_labels: bool = True):
+    fig, ax = plt.subplots(figsize=(width, height), layout="constrained")
+    for g, members in t_main.groupby("tie_group"):
+        rows = [share_order.index(s) for s in members.index]
+        if g % 2 == 0:
+            ax.axhspan(min(rows) - 0.5, max(rows) + 0.5, color=GRID, alpha=0.6, linewidth=0, zorder=0)
+        if group_labels:
+            ax.text(1.01, (min(rows) + max(rows)) / 2, f"Group {g}", transform=ax.get_yaxis_transform(), ha="left",
+                    va="center", fontsize=R["figure_font_size"] - 1.5, color=TEXT_SECONDARY)
+    for i, (s, r) in enumerate(csn.iterrows()):
+        ax.plot([100 * r["share_low"], 100 * r["share_high"]], [i, i], color=TEXT_SECONDARY, linewidth=2,
+                solid_capstyle="round", zorder=2)
+        ax.plot(100 * r["share_mean"], i, "o", color=TEXT_PRIMARY, markersize=5.5, markeredgecolor="white",
+                markeredgewidth=0.8, zorder=3)
+    equal_share_line(ax)
+    ax.set_yticks(np.arange(len(csn)), [f"{int(rk.loc[s, 'rank_national'])}  {name(s)}" for s in share_order])
+    ax.invert_yaxis()
+    ax.set_xlabel(SHARE_LABEL)
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+    xgrid(ax)
+    return fig
+
+
+save(national_share_figure(3.4), "national")
+save_slide(national_share_figure(W / R["slides"]["aspect"]), "national")
+# wide slide (report.slides.wide): without group labels, fonts as the text version relative to the width
+CM = 2.54
+wide_w, wide_h = R["slides"]["wide"]["width_cm"] / CM, R["slides"]["wide"]["height_cm"] / CM
+save_slide(national_share_figure(wide_h, wide_w, group_labels=False), "national_wide", scale=wide_w / W)
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Drivers: contribution of every attribute group to U(scenario) - U(reference), one panel per scenario
@@ -245,6 +272,66 @@ axes[0].set_yticks(np.arange(len(labels)), labels)
 axes[0].invert_yaxis()
 fig.supxlabel(f"Contribution to the utility difference to {name(REF)} [{DASH}]", fontsize=R["figure_font_size"])
 save(fig, "drivers")
+
+# Today (report.today_comparison, rule today_comparison): (1) utility of all scenarios and Today as the national
+# ranking figure (posterior mean and HDI, order and rank labels of the first import variant), Today in its colour, the
+# second variant as an open marker in the same row; (2) the contributions of the driver figure for U(Today) -
+# U(reference), one panel per import variant, nuclear share separately
+TO = R["today_comparison"]
+tu = pd.read_csv(snakemake.input.today_utilities)
+v_main, v_alt = list(TO["import_variants"])
+ua = tu[tu["variant"] == v_main].set_index("scenario_id").sort_values("rank")
+ub = tu[tu["variant"] == v_alt].set_index("scenario_id")
+fig, ax = plt.subplots(figsize=(W, 3.6), layout="constrained")
+for i, (s, r) in enumerate(ua.iterrows()):
+    c = TO["color"] if s == TO["id"] else TEXT_SECONDARY
+    ax.plot([r["utility_low"], r["utility_high"]], [i, i], color=c, linewidth=2, solid_capstyle="round", zorder=2)
+    ax.plot(r["utility"], i, "o", color=TEXT_PRIMARY if s != TO["id"] else TO["color"], markersize=5.5,
+            markeredgecolor="white", markeredgewidth=0.8, zorder=3)
+    if s == TO["id"]:
+        b = ub.loc[s]
+        ax.plot([b["utility_low"], b["utility_high"]], [i, i], color=TO["color"], linewidth=1, linestyle=(0, (2, 1.5)),
+                zorder=2)
+        ax.plot(b["utility"], i, "o", color=TO["color"], markerfacecolor="white", markersize=5.5, markeredgewidth=1.2,
+                zorder=3)
+ax.set_yticks(np.arange(len(ua)), [f"{int(r['rank'])}  {TO['name'] if s == TO['id'] else name(s)}"
+                                   for s, r in ua.iterrows()])
+for tick, s in zip(ax.get_yticklabels(), ua.index):
+    if s == TO["id"]:
+        tick.set_color(TO["color"])
+        tick.set_fontweight("bold")
+ax.invert_yaxis()
+ax.set_xlabel(f"Utility, posterior mean and {CI} [{DASH}]")
+ax.tick_params(axis="y", length=0)
+ax.spines["left"].set_visible(False)
+xgrid(ax)
+spec = TO["import_variants"]
+ax.legend(handles=[
+    Line2D([], [], marker="o", color=TO["color"], markeredgecolor="white", linewidth=2,
+           label=f"{TO['name']}, {v_main}: {spec[v_main]['label']}"),
+    Line2D([], [], marker="o", color=TO["color"], markerfacecolor="white", linewidth=1, linestyle=(0, (2, 1.5)),
+           label=f"{TO['name']}, {v_alt}: {spec[v_alt]['label']} (rank {int(ub.loc[TO['id'], 'rank'])})")],
+    loc="upper left", handlelength=2.2)
+save(fig, "today_utility")
+
+td = pd.read_csv(snakemake.input.today_drivers).set_index("variant")
+t_groups = [c for c in td.columns if c not in ("label", "reference", "total") and not c.startswith("term_")]
+t_labels = [{"Cost": "Price", "Import": "Imports"}.get(g, g.split(" (")[0]) for g in t_groups] + ["Total"]
+fig, axes = plt.subplots(1, len(td), figsize=(W, 2.9), sharey=True, sharex=True, layout="constrained")
+for ax, (v, r) in zip(np.atleast_1d(axes), td.iterrows()):
+    values = [r[g] for g in t_groups] + [r["total"]]
+    ax.barh(np.arange(len(values)), values, color=[TO["color"]] * len(t_groups) + [TEXT_PRIMARY], height=0.7,
+            edgecolor="white", linewidth=0.5, zorder=2)
+    zero_line(ax)
+    xgrid(ax)
+    ax.set_title(f"{TO['name']}, {v}: {r['label']}", fontsize=R["figure_font_size"] - 1, loc="left")
+    ax.tick_params(axis="y", length=0)
+    ax.spines["left"].set_visible(False)
+np.atleast_1d(axes)[0].set_yticks(np.arange(len(t_labels)), t_labels)
+np.atleast_1d(axes)[0].invert_yaxis()
+fig.supxlabel(f"Contribution to the utility difference to {name(td['reference'].iloc[0])} [{DASH}]",
+              fontsize=R["figure_font_size"])
+save(fig, "today_drivers")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Language groups (panels one below the other): (a) utility per scenario in DE-CH and FR-CH, (b) coefficients of DE-CH
@@ -271,7 +358,7 @@ def stripes(ax, rows) -> None:
 
 
 def shares_panel(ax, striped: bool) -> None:
-    """Choice shares among all scenarios per language group, order of the national shares."""
+    """Choice shares among all scenarios per language group, rows in the order of the national utility ranking."""
     if striped:
         stripes(ax, range(len(share_order)))
     for i, s in enumerate(share_order):
@@ -399,29 +486,35 @@ wr.columns = [int(c) for c in wr.columns]
 years = list(p.weather_years)
 only_main = [s for s in rk.index if s not in wr.index]          # scenarios with a run in the main year only
 n_ranks = len(rk)
-fig, ax = plt.subplots(figsize=(W, 3.7), layout="constrained")
-for s in only_main:
-    rank = rk.loc[s, "rank_national"]
-    ax.plot(p.weather_year, rank, "o", color=color(s), markersize=4.5, markeredgecolor="white", markeredgewidth=0.6,
-            zorder=3)
-    ax.text(p.weather_year - 0.08, rank, name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
-for s, r in wr.sort_values(years[0]).iterrows():
-    highlighted = s in R["scenario_colors"]
-    ax.plot(years, r[years], color=color(s), linewidth=2 if highlighted else 1.2, marker="o", markersize=4.5,
-            markeredgecolor="white", markeredgewidth=0.6, zorder=3 if highlighted else 2)
-    ax.text(years[0] - 0.08, r[years[0]], name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
-    ax.text(years[-1] + 0.08, r[years[-1]], name(s), ha="left", va="center", fontsize=R["figure_font_size"] - 1)
-ax.set_xticks(years, [str(y) for y in years])
-ax.set_yticks(range(1, n_ranks + 1))
-ax.set_ylim(n_ranks + 0.5, 0.5)
-ax.set_xlim(years[0] - 2.4, years[-1] + 2.4)
-ax.set_ylabel(f"Rank in Switzerland [{DASH}]")
-ax.set_xlabel("Weather year")
-ax.spines["bottom"].set_bounds(years[0], years[-1])
-ax.spines["left"].set_visible(False)
-ax.tick_params(axis="y", length=0)
-ax.grid(axis="x", color=GRID, linewidth=0.6)
-save(fig, "weather_years")
+def weather_figure(height: float, pad: float):
+    """pad: space for the names left and right of the years (in years)."""
+    fig, ax = plt.subplots(figsize=(W, height), layout="constrained")
+    for s in only_main:
+        rank = rk.loc[s, "rank_national"]
+        ax.plot(p.weather_year, rank, "o", color=color(s), markersize=4.5, markeredgecolor="white", markeredgewidth=0.6,
+                zorder=3)
+        ax.text(p.weather_year - 0.08, rank, name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
+    for s, r in wr.sort_values(years[0]).iterrows():
+        highlighted = s in R["scenario_colors"]
+        ax.plot(years, r[years], color=color(s), linewidth=2 if highlighted else 1.2, marker="o", markersize=4.5,
+                markeredgecolor="white", markeredgewidth=0.6, zorder=3 if highlighted else 2)
+        ax.text(years[0] - 0.08, r[years[0]], name(s), ha="right", va="center", fontsize=R["figure_font_size"] - 1)
+        ax.text(years[-1] + 0.08, r[years[-1]], name(s), ha="left", va="center", fontsize=R["figure_font_size"] - 1)
+    ax.set_xticks(years, [str(y) for y in years])
+    ax.set_yticks(range(1, n_ranks + 1))
+    ax.set_ylim(n_ranks + 0.5, 0.5)
+    ax.set_xlim(years[0] - pad, years[-1] + pad)
+    ax.set_ylabel(f"Rank in Switzerland [{DASH}]")
+    ax.set_xlabel("Weather year")
+    ax.spines["bottom"].set_bounds(years[0], years[-1])
+    ax.spines["left"].set_visible(False)
+    ax.tick_params(axis="y", length=0)
+    ax.grid(axis="x", color=GRID, linewidth=0.6)
+    return fig
+
+
+save(weather_figure(3.7, 2.4), "weather_years")
+save_slide(weather_figure(W / R["slides"]["aspect"], 2.4 * SLIDE_SCALE), "weather_years")   # names scale with the font
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Cost change (computed from the result files) against price change, all scenarios, labelled directly
@@ -689,8 +782,9 @@ cmap = matplotlib.colors.LinearSegmentedColormap.from_list("support", [below, "w
 norm = plt.Normalize(50 - dev, 50 + dev)
 
 
-def support_map(values: bool):
-    """values: the share (%, one decimal) below every region code (slide version)."""
+def support_map(values: bool, scale: float = 1.0):
+    """values: the share (%, one decimal) below every region code (slide version); scale: factor of the font size
+    the figure is saved with (gap between code and value)."""
     fig, ax = plt.subplots(figsize=(W, 4.1), layout="constrained")
     sg_.plot(ax=ax, color=[cmap(norm(v)) for v in sg_["share"]], edgecolor=NEUTRAL, linewidth=0.5)
     style = dict(ha="center", va="center", fontsize=R["figure_font_size"] - 2, color=TEXT_PRIMARY,
@@ -700,8 +794,11 @@ def support_map(values: bool):
         if not values:
             ax.text(pt.x, pt.y, r["region"].replace("_", "/"), **style)
             continue
-        ax.annotate(r["region"].replace("_", "/"), (pt.x, pt.y), xytext=(0, 3.5), textcoords="offset points", **style)
-        ax.annotate(f"{r['share']:.1f}", (pt.x, pt.y), xytext=(0, -3.5), textcoords="offset points", **style)
+        dx, dy = (np.array(R["support_map_label_offsets"].get(r["region"], (0, 0))) * scale).tolist()
+        ax.annotate(r["region"].replace("_", "/"), (pt.x, pt.y), xytext=(dx, dy + 3.5 * scale), textcoords="offset points",
+                    **style)
+        ax.annotate(f"{r['share']:.1f}", (pt.x, pt.y), xytext=(dx, dy - 3.5 * scale), textcoords="offset points",
+                    **style)
     ax.set_axis_off()
     ax.set_aspect("equal")
     bar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, orientation="horizontal", fraction=0.05,
@@ -712,7 +809,7 @@ def support_map(values: bool):
 
 
 save(support_map(values=False), "support_map")
-save_slide(support_map(values=True), "support_map")
+save_slide(support_map(values=True, scale=SLIDE_SCALE), "support_map")
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Slide: stacked contributions of all scenarios incl. the reference, Switzerland, centred as drivers_2016_build: each
@@ -744,3 +841,275 @@ order = [labels.index(label) for label in [*stack_color, "Utility minus mean"]]
 fig.legend([handles[i] for i in order], [labels[i] for i in order], loc="outside upper center", ncol=5,
            handlelength=1.2, columnspacing=1.2)
 save_slide(fig, "drivers_all")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Slide: one region (report.region_comparison), contributions of report.stacked_drivers.groups to U(first) - U(second)
+# as one stacked bar (negative to the left, positive to the right), diamond = total difference; values in the segments
+# that are wide enough, below the diamond. Style of drivers_stacked_all.
+# ---------------------------------------------------------------------------------------------------------------------
+from plot_style import text_color_on
+
+rd = pd.read_csv(DATA["region_drivers"]).set_index("label")
+first, second, region_ = rd["first"].iloc[0], rd["second"].iloc[0], rd["region"].iloc[0]
+fig, ax = plt.subplots(figsize=(W, W / R["slides"]["aspect"] * 0.6), layout="constrained")
+pos = neg = 0.0
+span = rd.loc[list(stack_color), "difference"].abs().sum()
+for label, c in stack_color.items():
+    v = rd.loc[label, "difference"]
+    left = pos if v >= 0 else neg
+    ax.barh(0, v, left=left, height=0.6, color=c, edgecolor="white", linewidth=0.5, label=label, zorder=2)
+    if abs(v) >= 0.06 * SLIDE_SCALE * span:        # wide enough for the value at the font size of the slide
+        ax.text(left + v / 2, -0.15, f"{v:+.3f}".replace("-", "−"), ha="center", va="center", fontsize=R["figure_font_size"] - 1,
+                color=text_color_on(matplotlib.colors.to_rgba(c)), zorder=3)
+    pos, neg = (pos + v, neg) if v >= 0 else (pos, neg + v)
+ax.plot(rd.loc["total", "difference"], 0, "D", color=TEXT_PRIMARY, markersize=6, markeredgecolor="white",
+        markeredgewidth=0.8, label="Total difference", zorder=4)
+zero_line(ax)
+xgrid(ax)
+ax.set_yticks([0], [f"{name(first)} −\n{name(second)}"])
+ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(5))
+ax.set_ylim(-0.6, 0.6)
+ax.tick_params(axis="y", length=0)
+ax.spines["left"].set_visible(False)
+ax.set_xlabel(f"Contribution to the utility difference in {R['region_names'][region_]} [{DASH}]")
+handles, labels_ = ax.get_legend_handles_labels()
+order = [labels_.index(label) for label in [*stack_color, "Total difference"]]
+fig.legend([handles[i] for i in order], [labels_[i] for i in order], loc="outside upper center", ncol=5,
+           handlelength=1.2, columnspacing=1.2)
+save_slide(fig, "region_drivers")
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Slides with the fonts of the slide versions (report.slides.font_scale):
+# - mellot_fig2 (report.mellot_fig2, its size and sans-serif font): after Mellot et al. (2024), Fig. 2, per scenario
+#   (a) annual system cost vs. the reference (system_costs.csv), (b) winter exports minus winter imports, (c) electricity
+#   generation per technology, (d) fuel imports per carrier; groups of rows separated by lines, highlighted names bold
+#   in highlight_color, one legend right; mellot_fig2_drivers: (a), (c), (d) plus the panel of drivers_all_slide
+#   (contributions minus their mean over all scenarios) in the rows of mellot_fig2, legends below
+# - coefficient_density (report.slides.wide): posterior densities of the part-worths of report.coefficient_density.group
+#   (solid, labelled at the peak) and compare_group (dashed, same colour)
+# ---------------------------------------------------------------------------------------------------------------------
+SLIDE_RC = {k: plt.rcParams[k] * SLIDE_SCALE for k in
+            ("font.size", "axes.labelsize", "xtick.labelsize", "ytick.labelsize", "legend.fontsize")}
+o = R["mellot_fig2"]
+mf = pd.read_csv(snakemake.input.mellot_fig2)
+present = set(mf["scenario_id"])
+groups_o = [[s for s in g if s in present] for g in o["groups"]]
+groups_o = [g for g in groups_o if g]
+rows_o = [s for g in groups_o for s in g]
+y_o = np.arange(len(rows_o))
+bounds_o = np.cumsum([len(g) for g in groups_o])[:-1] - 0.5     # lines between the groups (first: reference)
+
+
+def panel(kind: str) -> pd.DataFrame:
+    return mf[mf["panel"] == kind].pivot(index="scenario_id", columns="item", values="value").loc[rows_o]
+
+
+def stacked(ax, values: pd.DataFrame, items: list) -> None:
+    left = np.zeros(len(rows_o))
+    for it in items:
+        v = values[it["label"]].to_numpy()
+        shown = v > o["min_segment_twh"]           # no outline for zero segments (numerical residue)
+        ax.barh(y_o[shown], v[shown], left=left[shown], height=0.72, color=it["color"], edgecolor=TEXT_SECONDARY,
+                linewidth=0.35, zorder=2)
+        left += v
+    ax.set_xlim(0, left.max() * 1.04)
+
+
+cost_o = pd.read_csv(DATA["system_costs"]).set_index("scenario_id").loc[rows_o, "diff_bn_chf"]
+drivers_o = d_all.loc[rows_o]                       # as drivers_all_slide: contributions minus their mean
+
+
+def mellot_fig2(with_drivers: bool) -> None:
+    """mellot_fig2_slide; with_drivers: mellot_fig2_drivers_slide (report.mellot_fig2.drivers_slide_cm) without the
+    winter deficit, with the panel of drivers_all_slide on the right and the legends below, side by side."""
+    fig_w, fig_h = (v / CM for v in o["drivers_slide_cm" if with_drivers else "slide_cm"])
+    kinds = ["cost", "generation", "fuels", "drivers"] if with_drivers else ["cost", "winter", "generation", "fuels"]
+    width = {"cost": 1.9, "winter": 1.0, "generation": 2.6, "fuels": 1.15, "drivers": o["drivers_width_ratio"]}
+    fig, axes = plt.subplots(1, len(kinds), figsize=(fig_w, fig_h), sharey=True, layout="constrained",
+                             gridspec_kw={"width_ratios": [width[k] for k in kinds]})
+    ax_ = dict(zip(kinds, axes))
+    # (a) system cost vs. the reference, values at the bar ends (none for the reference itself)
+    ax_c = ax_["cost"]
+    ax_c.barh(y_o, cost_o, height=0.72, color=o["cost_color"], edgecolor=TEXT_SECONDARY, linewidth=0.35, zorder=2)
+    span = cost_o.max() - cost_o.min()
+    for yi, (s, v) in zip(y_o, cost_o.items()):
+        if s != rows_o[0]:
+            ax_c.text(v + (0.03 if v >= 0 else -0.03) * span, yi, f"{v:+.2f}".replace("-", "\u2212"),
+                      ha="left" if v >= 0 else "right", va="center", fontsize=SLIDE_RC["xtick.labelsize"], zorder=3)
+    ax_c.set_xlim(cost_o.min() - 0.62 * span, cost_o.max() + 0.38 * span)
+    zero_line(ax_c)
+    # (b) winter exports - winter imports
+    if "winter" in ax_:
+        ax_w = ax_["winter"]
+        ax_w.barh(y_o, -panel("winter_twh")["Net imports"], height=0.72, color=o["winter_color"],
+                  edgecolor=TEXT_SECONDARY, linewidth=0.35, zorder=2)
+        ax_w.set_xlim(-10, 0)
+        ax_w.set_xticks([-10, -5, 0])
+    # (c) generation, (d) fuel imports
+    stacked(ax_["generation"], panel("generation_twh"), o["generation"])
+    ax_["generation"].xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(20))
+    stacked(ax_["fuels"], panel("fuel_imports_twh"), o["fuels"])
+    ax_["fuels"].xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(10))
+    # (e) utility contributions minus their mean over all scenarios, diamond = utility minus the mean utility
+    if "drivers" in ax_:
+        ax_d = ax_["drivers"]
+        pos, neg = np.zeros(len(rows_o)), np.zeros(len(rows_o))
+        for label, c in stack_color.items():
+            v = drivers_o[label].to_numpy()
+            ax_d.barh(y_o, v, left=np.where(v >= 0, pos, neg), height=0.72, color=c, edgecolor="white",
+                      linewidth=0.5, zorder=2)
+            pos, neg = pos + np.clip(v, 0, None), neg + np.clip(v, None, 0)
+        ax_d.plot(drivers_o["total"], y_o, "D", color=TEXT_PRIMARY, markersize=6, markeredgecolor="white",
+                  markeredgewidth=0.8, zorder=4)
+        zero_line(ax_d)
+        lo_d, hi_d = min(neg.min(), drivers_o["total"].min()), max(pos.max(), drivers_o["total"].max())
+        ax_d.set_xlim(lo_d - 0.06 * (hi_d - lo_d), hi_d + 0.06 * (hi_d - lo_d))
+        ax_d.xaxis.set_major_locator(matplotlib.ticker.MultipleLocator(0.1))
+    titles = {"cost": f"Annual system cost\nvs. {name(rows_o[0])}", "winter": "Winter deficit",
+              "generation": "Electricity generation\nin Switzerland", "fuels": "Fuel imports",
+              "drivers": "Utility\nvs. mean"}
+    xlabels = {"cost": "[bn CHF/a]", "winter": "Winter exports \u2212\nwinter imports [TWh]", "generation": "[TWh/a]",
+               "fuels": "[TWh/a]", "drivers": f"[{DASH}]"}
+    for kind, ax in ax_.items():
+        ax.set_title(titles[kind], fontsize=SLIDE_RC["axes.labelsize"], loc="center")
+        ax.set_xlabel(xlabels[kind])
+        xgrid(ax)
+        ax.tick_params(axis="y", length=0)
+        ax.spines["left"].set_visible(False)
+        for i, yb in enumerate(bounds_o):
+            ax.axhline(yb, color=TEXT_SECONDARY, linewidth=1.0 if i == 0 else 0.8,
+                       linestyle="-" if i == 0 else (0, (4, 3)), zorder=3)
+    ax_c.set_yticks(y_o, [name(s) for s in rows_o])
+    for tick, s in zip(ax_c.get_yticklabels(), rows_o):
+        tick.set_color(o["highlight_color"] if s in o["highlight"] else TEXT_PRIMARY)
+        tick.set_fontweight("bold" if s in o["highlight"] else "normal")
+    ax_c.invert_yaxis()
+    fig.align_xlabels(axes)
+    if with_drivers:
+        # legends below, side by side: generation (left), fuel imports (centre), the attribute groups with the
+        # diamond of drivers_all_slide (right), each with a bold title
+        style = dict(handlelength=1.2, handletextpad=0.5, columnspacing=1.0, labelspacing=0.3, alignment="left")
+        patches = lambda items: [Patch(facecolor=i["color"], edgecolor=TEXT_SECONDARY, linewidth=0.35) for i in items]
+        h2 = [Patch(facecolor=c, edgecolor="white", linewidth=0.5) for c in stack_color.values()]
+        h2.append(Line2D([], [], marker="D", linestyle="none", color=TEXT_PRIMARY, markersize=6,
+                         markeredgecolor="white", markeredgewidth=0.8))
+        legends = [
+            fig.legend(patches(o["generation"]), [g["label"] for g in o["generation"]], loc="outside lower left",
+                       ncol=3, title="Generation", **style),
+            fig.legend(patches(o["fuels"]), [f["label"] for f in o["fuels"]], loc="outside lower center", ncol=1,
+                       title="Fuel imports", **style),
+            fig.legend(h2, [*stack_color, "Utility minus mean"], loc="outside lower right", ncol=3,
+                       title="Utility vs. mean", **style)]
+        for leg in legends:
+            leg.get_title().set_fontweight("bold")
+        save_slide(fig, "mellot_fig2_drivers", scale=1.0)
+        return
+    # one legend right: generation, then fuel imports, each under a bold header
+    blank = Patch(visible=False)
+    handles = [blank] + [Patch(facecolor=g["color"], edgecolor=TEXT_SECONDARY, linewidth=0.35) for g in o["generation"]]
+    labels_l = ["Generation"] + [g["label"].replace(" electricity ", " electricity\n") for g in o["generation"]]
+    handles += [blank, blank] + [Patch(facecolor=f["color"], edgecolor=TEXT_SECONDARY, linewidth=0.35)
+                                 for f in o["fuels"]]
+    labels_l += ["", "Fuel imports"] + [f["label"] for f in o["fuels"]]
+    leg = fig.legend(handles, labels_l, loc="outside right center", handlelength=1.2, handletextpad=0.5,
+                     labelspacing=0.3, borderaxespad=0.2)
+    for text in leg.get_texts():
+        if text.get_text() in ("Generation", "Fuel imports"):
+            text.set_fontweight("bold")
+    save_slide(fig, "mellot_fig2", scale=1.0)
+
+with plt.rc_context({**SLIDE_RC, "font.family": "sans-serif", "font.sans-serif": o["font_family"],
+                     "mathtext.fontset": "dejavusans"}):
+    mellot_fig2(with_drivers=False)
+    mellot_fig2(with_drivers=True)
+
+cd_ = R["coefficient_density"]
+draws = pd.read_csv(DATA["coefficient_draws"])
+terms_d = list(cd_["colors"])
+
+
+def kde(x: np.ndarray, grid: np.ndarray) -> np.ndarray:
+    """Gaussian kernel density with Scott's bandwidth."""
+    h = x.std(ddof=1) * len(x) ** (-1 / 5)
+    return np.exp(-0.5 * ((grid[:, None] - x[None, :]) / h) ** 2).sum(axis=1) / (len(x) * h * np.sqrt(2 * np.pi))
+
+
+groups_d = [g for g in (cd_["group"], cd_["compare_group"]) if g]
+values_d = draws[draws["group"].isin(groups_d)][terms_d].to_numpy()
+pad_d = 0.04 * (values_d.max() - values_d.min())
+grid_d = np.linspace(values_d.min() - pad_d, max(values_d.max(), 0) + pad_d, 800)
+with plt.rc_context(SLIDE_RC):
+    fig, ax = plt.subplots(figsize=(wide_w, wide_h), layout="constrained")
+    peaks, curves = [], []
+    for g, style in zip(groups_d, ["-", "--"]):
+        d_g = draws[draws["group"] == g]
+        for t in terms_d:
+            dens = kde(d_g[t].to_numpy(), grid_d)
+            ax.plot(grid_d, dens, style, color=cd_["colors"][t], linewidth=2.2 if style == "-" else 1.6, zorder=3)
+            curves.append(dens)
+            if style == "-":
+                peaks.append((grid_d[dens.argmax()], dens.max(), t))
+    top = max(p_[1] for p_ in peaks)
+    ax.set_xlim(grid_d[0], grid_d[-1])
+    ax.set_ylim(0, top * 1.55)                      # room for the labels above the peaks
+    zero_line(ax)
+    xgrid(ax)
+    ax.set_xlabel("Part-worth utility")
+    ax.set_yticks([])
+    ax.spines["left"].set_visible(False)
+    n_draws = int((draws["group"] == cd_["group"]).sum())
+    note = f"{cd_['group']}, " + f"{n_draws:,}".replace(",", "’") + " posterior draws"
+    if len(groups_d) > 1:
+        ax.legend([Line2D([], [], color=TEXT_PRIMARY, linewidth=2.2),
+                   Line2D([], [], color=TEXT_PRIMARY, linestyle="--", linewidth=1.6)], groups_d, loc="upper left",
+                  handlelength=2.2)
+    else:
+        ax.text(0.01, 0.97, note, transform=ax.transAxes, ha="left", va="top", color=TEXT_SECONDARY)
+    # labels near the peaks: per label (highest peak first) the candidate position above the peak (shifted left /
+    # right, raised step by step) that overlaps least with the placed labels, the curves and the note; a thin leader
+    # in the colour of the curve where the label is not directly above its peak
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    to_px = ax.transData.transform
+    curve_px = np.vstack([to_px(np.column_stack([grid_d, c]))[c > 0.01 * top] for c in curves])
+    placed = [t_.get_window_extent(renderer) for t_ in ax.texts]
+    if ax.get_legend() is not None:
+        placed.append(ax.get_legend().get_window_extent(renderer))
+    axes_box = ax.get_window_extent(renderer)
+    leaders = np.empty((0, 2))                      # points of the drawn leaders (obstacles for later labels)
+
+    def leader(b, px_, py_):
+        """Leader from the lower edge of label box b to the peak (pixels), sampled."""
+        start = np.array([np.clip(px_, b.x0 + 4, b.x1 - 4), b.y0 + 2])
+        return start, start + np.linspace(0, 1, 25)[:, None] * (np.array([px_, py_]) - start)
+
+    def inside(pts, b) -> int:
+        return int(((pts[:, 0] > b.x0) & (pts[:, 0] < b.x1) & (pts[:, 1] > b.y0) & (pts[:, 1] < b.y1)).sum())
+
+    for x_, y_, t in sorted(peaks, key=lambda p_: -p_[1]):
+        txt = ax.text(x_, y_, R["attribute_names"][t], ha="center", va="bottom", color=TEXT_PRIMARY, zorder=5)
+        w_ = txt.get_window_extent(renderer).width
+        px_, py_ = to_px((x_, y_))
+        best = None
+        for k in range(40):
+            for f in (0, -0.55, 0.55, -1.1, 1.1, -1.7, 1.7):
+                cx, cy = px_ + f * w_, py_ + 6 + k * 9
+                txt.set_position(ax.transData.inverted().transform((cx, cy)))
+                b = txt.get_window_extent(renderer).expanded(1.04, 1.12)
+                if b.x0 < axes_box.x0 or b.x1 > axes_box.x1 or b.y1 > axes_box.y1:
+                    continue
+                _, line = leader(b, px_, py_)
+                crossed = sum(inside(line[:-3], o_) for o_ in placed)   # own leader through other labels
+                score = (1000 * (sum(b.overlaps(o_) for o_ in placed) + inside(leaders, b)) + 100 * crossed
+                         + 3 * inside(curve_px, b) + 0.3 * k + 2 * abs(f))
+                if best is None or score < best[0]:
+                    best = (score, cx, cy, b)
+        _, cx, cy, b = best
+        txt.set_position(ax.transData.inverted().transform((cx, cy)))
+        placed.append(b)
+        if cy - py_ > 14 or abs(cx - px_) > 0.3 * w_:
+            start, line = leader(b, px_, py_)
+            leaders = np.vstack([leaders, line])
+            lx, ly = ax.transData.inverted().transform(start)
+            ax.plot([lx, x_], [ly, y_], color=cd_["colors"][t], linewidth=1.0, zorder=4)
+    save_slide(fig, "coefficient_density", scale=1.0)

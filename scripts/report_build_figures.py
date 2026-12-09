@@ -86,11 +86,13 @@ if __name__ == "__main__":
         mg.fig_rank_by_weather_year(pd.read_csv(inp.weather), p.weather_years, p.weather_year, fs, None)
         fig_fairness(pd.read_csv(inp.fairness), rankings, fs, p.region_names, p.fairness_name)
     # slide version of fig9 (report.slides.pairwise): own export with the PNG in report.slides.png_dir
-    slide = p.slides["pairwise"]
+    slide = {**p.slides["pairwise"],
+             "font_scale": p.slides["pairwise"]["font_scale"] * p.slides["pairwise"]["slide_font_scale"]}
     slide_name = "fig9_pairwise_choice_probability_slide"
     with ReportExport([mg], {slide_name + fs.suffix: slide}, Path(snakemake.output.slide_pdf).parent,
                       Path(snakemake.output.slide_png).parent, p.width_in, p.slides["dpi"], p.min_font):
         mg.fig_pairwise_matrix(pd.read_csv(inp.matrix), fs, None, p.decimals, name=slide_name,
                                show_interval=slide["show_interval"], cell_unit=slide["cell_unit"], full=slide["full"],
                                colorbar=slide["colorbar"], figsize=slide["figsize"],
-                               cell_aspect=slide["cell_aspect"])
+                               cell_aspect=slide["cell_aspect"], wrap_labels=slide["wrap_labels"],
+                               cell_weight=slide["cell_weight"])

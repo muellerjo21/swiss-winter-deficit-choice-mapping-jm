@@ -5,6 +5,7 @@ and the posterior draws of the choice model:
 - build/data/report/*.csv: the data of the report figures (rule report_figures).
 Draw-based numbers (order of neighbouring ranks, tie groups, pairwise choice probabilities, coefficients and their
 difference between the language groups) use the same functions as the regional main analysis (src/regional.py)."""
+import json
 import re
 import sys
 from pathlib import Path
@@ -20,7 +21,7 @@ from make_graphics import CONTRIBUTION_GROUPS
 from regional import load_regional_model, population_weights, region_coefficients, regional_utilities
 from report import (Numbers, adjacent_pairs, coefficient_summary, contribution_differences, pairwise_choice,
                     tex_text, tie_group_spans, tie_groups)
-from utility import raw_attributes, to_real_units
+from utility import load_attribute_scale, raw_attributes, to_real_units
 
 p = snakemake.params
 inp = snakemake.input
@@ -227,6 +228,25 @@ for group, c in stacked.items():
     stack_rows.append(d.assign(total=d.sum(axis=1), group=group).rename_axis("scenario_id").reset_index())
 pd.concat(stack_rows, ignore_index=True)[["group", "scenario_id", *stack_labels, "total"]].to_csv(
     OUT_DATA / "drivers_stacked.csv", index=False)
+# one region (report.region_comparison): contributions to U(first) - U(second) with the coefficients of the region,
+# checked against the utilities of the regional analysis
+rc = R["region_comparison"]
+rc_region, (rc_a, rc_b) = rc["region"], rc["scenarios"]
+rc_attrs = pd.read_csv(inp.weather_attributes[p.weather_years.index(YEAR)])
+rc_attrs = rc_attrs[rc_attrs["region"] == rc_region]
+rc_c = make_graphics.compute_contributions(rc_attrs, coefficients_of_region[rc_region], load_attribute_scale(
+    inp.choice_model), inp.choice_model, p.mobile_share, stack_groups)
+rc_u = pd.read_csv(inp.region_rankings).set_index(["region", "scenario_id"])["utility"]
+rc_diff = rc_c.loc[rc_a] - rc_c.loc[rc_b]
+if abs(rc_diff.sum() - (rc_u[(rc_region, rc_a)] - rc_u[(rc_region, rc_b)])) > 1e-9:
+    raise ValueError(f"contributions in {rc_region} do not add up to the utility difference")
+rc_land = rc_attrs.set_index("scenario_id")["relative_land"]
+pd.DataFrame({"region": rc_region, "label": [*stack_labels, "total"],
+              "contribution_first": [*rc_c.loc[rc_a], rc_c.loc[rc_a].sum()],
+              "contribution_second": [*rc_c.loc[rc_b], rc_c.loc[rc_b].sum()],
+              "difference": [*rc_diff, rc_diff.sum()], "first": rc_a, "second": rc_b,
+              "land_share_first": rc_land[rc_a], "land_share_second": rc_land[rc_b]}).to_csv(
+    OUT_DATA / "region_drivers.csv", index=False)
 N.add("drv.n", len(drivers), "count", S2, f"scenarios compared with {name(REF)} in the driver figure",
       "config report.driver_scenarios")
 src_c = f"{inp.contributions} (rule make_plots_regional)"
@@ -256,6 +276,19 @@ cost_price = pd.DataFrame({"cost_change_pct": cost_change, "price_change_pct": 1
                            "final_energy_twh": fe["final_energy_gwh"] / 1000,
                            "rank_national": rk["rank_national"]}).rename_axis("scenario_id").reset_index()
 cost_price.to_csv(OUT_DATA / "cost_price.csv", index=False)
+# absolute annual system cost C of the Swiss locations (cost_total of the price formula, MEUR; currency year not
+# stated in the result files, Mellot et al. take most costs in EUR 2015) in bn EUR and bn CHF with the EUR/CHF rate of
+# the price formula, difference to EP2050+; check against Mellot et al., Table 3
+eur_chf = json.loads(Path(inp.eur_chf).read_text())["eur_to_chf"]
+system_costs = pd.DataFrame({
+    "scenario": [name(s) for s in fe.index], "cost_bn_eur": fe["cost_total"] / 1000,
+    "cost_bn_chf": fe["cost_total"] / 1000 * eur_chf, "diff_bn_chf": (fe["cost_total"] - fe.loc[base, "cost_total"]) / 1000
+    * eur_chf, "cost_change_pct": cost_change, "mellot_cost_change_pct": summ["mellot_cost_change_pct"].reindex(fe.index),
+    "eur_to_chf": eur_chf}, index=fe.index).rename_axis("scenario_id").loc[list(national.index)]
+deviation = (system_costs["cost_change_pct"] - system_costs["mellot_cost_change_pct"]).abs().max()
+if deviation >= 0.05:                                       # Table 3 is rounded to one decimal
+    raise ValueError(f"system cost changes differ from Mellot et al., Table 3, by up to {deviation:.2f} pp")
+system_costs.reset_index().to_csv(OUT_DATA / "system_costs.csv", index=False)
 for s in summ.index:
     k = f"attr.{slug(s)}"
     N.add(f"{k}.price", summ.loc[s, "price_change"], "share", S2, f"price change of {name(s)}", src_sum)
@@ -293,6 +326,10 @@ N.add("cost.ref_cost_rank", int((cost_price["cost_change_pct"] < cost_change[REF
 terms = list(R["attribute_names"])  # all model attributes
 coef = coefficient_summary(model["betas_samples"], model["scale"], terms, tuple(LANGUAGE_GROUPS), CI, CI_TYPE)
 coef.to_csv(OUT_DATA / "coefficients.csv", index=False)
+# all draws of the part-worths (model coefficients per survey unit) of DE-CH and FR-CH (slide coefficient_density)
+pd.concat([pd.DataFrame({t: np.asarray(model["betas_samples"][g][t]) for t in terms}).assign(group=g)
+           .rename_axis("draw").reset_index() for g in LANGUAGE_GROUPS], ignore_index=True)[
+    ["group", "draw", *terms]].to_csv(OUT_DATA / "coefficient_draws.csv", index=False)
 src_coef = f"build/data/report/coefficients.csv ({SCRIPT}, draws of {inp.choice_model})"
 for _, r in coef.iterrows():
     k = f"coef.{r['attribute']}.{r['group'].replace('-', '_')}"
