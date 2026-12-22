@@ -1,0 +1,44 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+.env
+
+# Large data files - not committed, see README for download links
+*.nc
+data/raw/
+data/*.csv
+data/check_files_josua/
+
+# LaTeX / Overleaf leftovers
+*.aux
+*.log
+*.synctex.gz
+*.out
+*.toc
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Snakemake (build is a symlink to build.nosync/, which iCloud does not sync)
+build
+build/
+build.nosync/
+.snakemake/
+dag.pdf
+
+# Legacy notebook outputs (see legacy/README.md)
+legacy/output/*
+!legacy/output/.gitkeep
